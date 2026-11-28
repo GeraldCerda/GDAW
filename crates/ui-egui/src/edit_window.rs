@@ -3212,6 +3212,7 @@ mod tests {
     }
 
     fn waveform_geometry(h: &Harness<SoundApp>, clip_rect: Rect) -> Vec<Vec<Pos2>> {
+        let gain_stroke = egui::epaint::PathStroke::new(1.0, Color32::from_white_alpha(170));
         h.output()
             .shapes
             .iter()
@@ -3220,7 +3221,12 @@ mod tests {
                 Shape::Mesh(mesh) if !mesh.vertices.is_empty() && mesh.vertices.iter().all(|vertex| clip_rect.expand(2.0).contains(vertex.pos)) => {
                     Some(mesh.vertices.iter().map(|vertex| vertex.pos).collect())
                 }
-                Shape::Path(path) if path.stroke.width != 1.2 && !path.points.is_empty() && path.points.iter().all(|point| clip_rect.expand(2.0).contains(*point)) => {
+                Shape::Path(path)
+                    if path.stroke.width != 1.2
+                        && path.stroke != gain_stroke
+                        && !path.points.is_empty()
+                        && path.points.iter().all(|point| clip_rect.expand(2.0).contains(*point)) =>
+                {
                     Some(path.points.clone())
                 }
                 _ => None,
