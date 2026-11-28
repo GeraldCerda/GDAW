@@ -104,15 +104,16 @@ pub fn track_height(t: &Track) -> f32 {
 
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();
+    let light = crate::theme::is_light();
     drive_drag(app, ui.ctx());
-    egui::Panel::top("edit_toolbar").exact_size(toolbar::HEIGHT).frame(egui::Frame::NONE.fill(t.toolbar_bg)).show(ui, |ui| toolbar::show(app, ui));
-    egui::Panel::bottom("edit_status").exact_size(22.0).frame(egui::Frame::NONE.fill(t.toolbar_bg)).show(ui, |ui| status_bar(app, ui));
+    egui::Panel::top("edit_toolbar").exact_size(toolbar::height()).frame(egui::Frame::NONE.fill(t.toolbar_bg)).show(ui, |ui| toolbar::show(app, ui));
+    egui::Panel::bottom("edit_status").exact_size(if light { 24.0 } else { 22.0 }).frame(egui::Frame::NONE.fill(t.toolbar_bg)).show(ui, |ui| status_bar(app, ui));
     egui::Panel::bottom("lower_dock_tabs").exact_size(22.0).frame(egui::Frame::NONE.fill(t.panel_bg2)).show(ui, |ui| dock_tabs(app, ui));
     if app.ui.show_devices {
-        egui::Panel::bottom("track_devices").default_size(280.0).resizable(true).frame(egui::Frame::NONE.fill(t.panel_bg2)).show(ui, |ui| crate::devices::chain(app, ui));
+        egui::Panel::bottom("track_devices").default_size(if light { 175.0 } else { 280.0 }).resizable(true).frame(egui::Frame::NONE.fill(t.panel_bg2)).show(ui, |ui| crate::devices::chain(app, ui));
     }
     if app.ui.show_browser {
-        egui::Panel::left("device_browser").default_size(260.0).resizable(true).frame(egui::Frame::NONE.fill(t.panel_bg)).show(ui, |ui| crate::devices::browser(app, ui));
+        egui::Panel::left("device_browser").default_size(if light { 190.0 } else { 260.0 }).resizable(true).frame(egui::Frame::NONE.fill(t.panel_bg)).show(ui, |ui| crate::devices::browser(app, ui));
     }
     if app.ui.show_universe {
         egui::Panel::top("universe").exact_size(64.0).frame(egui::Frame::NONE.fill(Tokens::current().universe_bg)).show(ui, |ui| universe(app, ui));
@@ -170,6 +171,7 @@ fn dock_tabs(app: &mut SoundApp, ui: &mut Ui) {
         ("MIDI EDITOR", app.ui.show_midi_editor, "window.midi_editor"),
         ("MEMORY LOCATIONS", app.ui.show_memory_locations, "window.memory_locations"),
         ("UNDO HISTORY", app.ui.show_undo_history, "window.undo_history"),
+        ("AUDIO SETTINGS", app.ui.show_playback_engine, "window.playback_engine"),
     ] {
         let g = ui.painter().layout_no_wrap(label.to_string(), bold(10.5), if on { Color32::WHITE } else { t.text_dim });
         let tr = Rect::from_min_size(pos2(x, r.min.y + 2.0), vec2(g.size().x + 16.0, r.height() - 4.0));
@@ -201,15 +203,17 @@ fn status_bar(app: &mut SoundApp, ui: &mut Ui) {
         app.ui.status
     );
     soundcraft_model::truncate_chars(&mut left, 4 * soundcraft_model::MAX_NAME_CHARS);
-    ui.painter().text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, left, regular(11.0), t.text_dim);
     let undo = app.engine.undo_label().map_or(String::new(), |l| format!("Undo {l}"));
-    ui.painter().text(
-        pos2(r.max.x - 10.0, r.center().y),
-        Align2::RIGHT_CENTER,
-        if app.frame_ms < 50.0 { format!("{undo}   {:.1} ms/frame", app.frame_ms) } else { undo },
-        regular(11.0),
-        t.text_dim,
+    let activity = if app.frame_ms < 50.0 { format!("{undo}   {:.1} ms/frame", app.frame_ms) } else { undo };
+    let font = regular(11.0);
+    let right = ui.painter().layout_no_wrap(activity, font.clone(), t.text_dim);
+    let right_pos = pos2(r.max.x - 10.0 - right.size().x, r.center().y - right.size().y * 0.5);
+    let left_pos = pos2(r.min.x + 10.0, r.min.y);
+    let left_max = pos2((right_pos.x - 10.0).max(left_pos.x), r.max.y);
+    ui.painter().with_clip_rect(Rect::from_min_max(left_pos, left_max)).text(
+        pos2(left_pos.x, r.center().y), Align2::LEFT_CENTER, left, font, t.text_dim,
     );
+    ui.painter().galley(right_pos, right, t.text_dim);
 }
 
 pub(crate) fn main_area(app: &mut SoundApp, ui: &mut Ui) {

@@ -96,6 +96,7 @@ fn device(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: 
     let name = info.map_or(insert.plugin.as_str(), |info| info.name);
     let folded = app.browser.folded_devices.contains(&key);
     let expanded = app.browser.expanded_controls.contains(&key) && info.is_some();
+    let light = crate::theme::is_light();
     let rack = insert.plugin == "drum_rack";
     let sampler = insert.plugin == "sampler";
     let width = if folded { 40.0 } else if rack { if insert.pad_samples.is_empty() { 720.0 } else { 920.0 } } else if sampler { if expanded { 528.0 } else { 330.0 } } else if expanded { 418.0 } else { 226.0 };
@@ -110,9 +111,9 @@ fn device(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: 
             ui.painter().circle_filled(rect.center(), 5.0, if insert.bypass || !insert.active { tokens.slot_mark } else { tokens.mode_on });
             if active.on_hover_text("Activate / bypass").clicked() { let _ = app.run("mix.insert_bypass", json!({"track": track.0, "slot": visual})); }
             if folded { if ui.small_button(">").clicked() { app.browser.folded_devices.remove(&key); } return; }
-            if !rack && ui.small_button(if expanded { "<" } else { ">" }).on_hover_text("Show / hide configured parameter controls").clicked() { toggle(&mut app.browser.expanded_controls, key); }
-            if ui.small_button("↗").on_hover_text("Open plugin editor").clicked() { app.show_insert_result(&json!({"track": track.0, "slot": visual})); }
-            let title = ui.add_sized([if rack { width - 114.0 } else { 104.0 }, 18.0], egui::Label::new(egui::RichText::new(name).strong().size(11.0)).truncate().sense(Sense::click_and_drag()));
+            if !light && !rack && ui.small_button(if expanded { "<" } else { ">" }).on_hover_text("Show / hide configured parameter controls").clicked() { toggle(&mut app.browser.expanded_controls, key); }
+            if !light && ui.small_button("↗").on_hover_text("Open plugin editor").clicked() { app.show_insert_result(&json!({"track": track.0, "slot": visual})); }
+            let title = ui.add_sized([if light { width - 53.0 } else if rack { width - 114.0 } else { 104.0 }, 18.0], egui::Label::new(egui::RichText::new(name).strong().size(11.0)).truncate().sense(Sense::click_and_drag()));
             title.dnd_set_drag_payload(InsertDrag { track, slot: visual, plugin: insert.plugin.clone() });
             chain_drop(app, ui, track, visual, &title);
             if title.clicked() { app.browser.selected_device = Some(key); }
@@ -127,11 +128,21 @@ fn device(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: 
                 app.browser.query.clear();
                 app.ui.show_browser = true;
             }
-            ui.menu_button("▣", |ui| {
-                if let Some(info) = info { crate::panels::preset_menu(app, ui, track, visual, info, insert); }
-                else { ui.weak("This device is unavailable"); }
-            }).response.on_hover_text("Load / save parameter presets");
+            if !light {
+                preset_button(app, ui, track, visual, insert, info, "▣");
+            }
         });
+        if light && !folded {
+            ui.horizontal(|ui| {
+                if ui.small_button("Open Editor").clicked() {
+                    app.show_insert_result(&json!({"track": track.0, "slot": visual}));
+                }
+                if !rack && info.is_some() && ui.selectable_label(expanded, "Controls").clicked() {
+                    toggle(&mut app.browser.expanded_controls, key);
+                }
+                preset_button(app, ui, track, visual, insert, info, "Presets");
+            });
+        }
         if folded {
             ui.add(egui::Label::new(name).wrap());
         } else if rack {
@@ -146,11 +157,32 @@ fn device(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: 
             });
         } else {
             ui.horizontal_top(|ui| {
-                ui.vertical(|ui| xy(app, ui, track, slot, visual, insert, info, height));
+                ui.vertical(|ui| {
+                    let mapped = insert.controls.x.is_some() || insert.controls.y.is_some();
+                    if !light || mapped || expanded {
+                        xy(app, ui, track, slot, visual, insert, info, height);
+                    } else if info.is_some() {
+                        ui.set_width(216.0);
+                        ui.weak("Open Controls to assign an XY pad or pin parameters.");
+                    } else {
+                        ui.set_width(216.0);
+                        ui.weak("Unavailable · saved state retained");
+                    }
+                });
                 if expanded && let Some(info) = info { controls(app, ui, track, slot, visual, insert, info, height); }
             });
         }
     });
+}
+
+fn preset_button(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: &Insert, info: Option<&PluginInfo>, label: &str) {
+    ui.menu_button(label, |ui| {
+        if let Some(info) = info {
+            crate::panels::preset_menu(app, ui, track, slot, info, insert);
+        } else {
+            ui.weak("This device is unavailable");
+        }
+    }).response.on_hover_text("Load / save parameter presets");
 }
 
 pub(super) fn chain(app: &mut SoundApp, ui: &mut Ui) {

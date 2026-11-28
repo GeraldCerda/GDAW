@@ -69,8 +69,8 @@ mod palette_lock {
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     System,
-    Light,
     #[default]
+    Light,
     Dark,
 }
 
@@ -297,85 +297,85 @@ impl Tokens {
     };
 
     pub const LIGHT: Tokens = Tokens {
-        window_bg: Color32::from_rgb(184, 186, 190),
-        panel_bg: Color32::from_rgb(204, 206, 210),
-        panel_bg2: Color32::from_rgb(216, 218, 222),
-        toolbar_bg: Color32::from_rgb(194, 196, 200),
-        toolbar_group: Color32::from_rgb(208, 210, 214),
-        border: Color32::from_rgb(100, 103, 109),
-        border_light: Color32::from_rgb(150, 153, 159),
+        window_bg: Color32::from_rgb(214, 221, 230),
+        panel_bg: Color32::from_rgb(228, 233, 240),
+        panel_bg2: Color32::from_rgb(238, 242, 246),
+        toolbar_bg: Color32::from_rgb(218, 226, 236),
+        toolbar_group: Color32::from_rgb(228, 233, 240),
+        border: Color32::from_rgb(143, 157, 173),
+        border_light: Color32::from_rgb(174, 185, 199),
         edge_light: Color32::from_rgba_premultiplied(150, 150, 150, 150),
-        text: Color32::from_rgb(24, 25, 28),
-        text_dim: Color32::from_rgb(68, 70, 76),
+        text: Color32::from_rgb(26, 34, 45),
+        text_dim: Color32::from_rgb(82, 97, 117),
         text_dark: Color32::from_rgb(16, 17, 20),
-        header_text: Color32::from_rgb(30, 32, 36),
-        counter_bg: Color32::from_rgb(224, 226, 228),
-        counter_text: Color32::from_rgb(18, 108, 40),
-        counter_label: Color32::from_rgb(54, 57, 63),
-        accent: Color32::from_rgb(62, 116, 180),
-        accent_dark: Color32::from_rgb(43, 88, 145),
-        mode_on: Color32::from_rgb(75, 158, 88),
-        mode_on_text: Color32::from_rgb(255, 255, 255),
-        mode_off_text: Color32::from_rgb(38, 106, 52),
-        button: Color32::from_rgb(214, 216, 220),
-        button_hi: Color32::from_rgb(200, 203, 208),
-        button_border: Color32::from_rgb(108, 111, 117),
+        header_text: Color32::from_rgb(26, 34, 45),
+        counter_bg: Color32::from_rgb(28, 35, 45),
+        counter_text: Color32::from_rgb(238, 255, 43),
+        counter_label: Color32::from_rgb(195, 204, 218),
+        accent: Color32::from_rgb(27, 73, 184),
+        accent_dark: Color32::from_rgb(18, 52, 138),
+        mode_on: Color32::from_rgb(27, 73, 184),
+        mode_on_text: Color32::from_rgb(238, 255, 43),
+        mode_off_text: Color32::from_rgb(26, 34, 45),
+        button: Color32::from_rgb(238, 242, 246),
+        button_hi: Color32::from_rgb(255, 255, 255),
+        button_border: Color32::from_rgb(174, 185, 199),
         name_field: Color32::from_rgb(236, 237, 239),
         name_field_sel: Color32::from_rgb(224, 232, 244),
-        ruler_bg: Color32::from_rgb(198, 200, 204),
-        ruler_label_bg: Color32::from_rgb(198, 200, 204),
-        ruler_text: Color32::from_rgb(48, 50, 56),
-        ruler_tick: Color32::from_rgb(108, 111, 118),
+        ruler_bg: Color32::from_rgb(218, 226, 236),
+        ruler_label_bg: Color32::from_rgb(228, 233, 240),
+        ruler_text: Color32::from_rgb(52, 66, 88),
+        ruler_tick: Color32::from_rgb(97, 115, 138),
         tempo_ruler: Color32::from_rgb(92, 156, 112),
         meter_ruler: Color32::from_rgb(80, 144, 172),
         marker_ruler: Color32::from_rgb(186, 189, 194),
-        playlist_bg: Color32::from_rgb(210, 212, 216),
-        playlist_alt: Color32::from_rgb(202, 204, 208),
-        grid_line: Color32::from_rgb(188, 191, 196),
-        bar_line: Color32::from_rgb(162, 166, 172),
+        playlist_bg: Color32::from_rgb(228, 233, 240),
+        playlist_alt: Color32::from_rgb(218, 226, 236),
+        grid_line: Color32::from_rgb(204, 213, 224),
+        bar_line: Color32::from_rgb(174, 185, 199),
         selection: Color32::from_rgba_premultiplied(100, 145, 205, 90),
         playhead: Color32::from_rgb(210, 48, 42),
         insertion: Color32::from_rgb(35, 36, 40),
-        solo: Color32::from_rgb(178, 145, 20),
-        mute: Color32::from_rgb(194, 106, 22),
-        rec: Color32::from_rgb(190, 42, 38),
-        input: Color32::from_rgb(45, 126, 64),
+        solo: Color32::from_rgb(229, 169, 0),
+        mute: Color32::from_rgb(224, 109, 31),
+        rec: Color32::from_rgb(214, 40, 40),
+        input: Color32::from_rgb(20, 143, 158),
         auto_read: Color32::from_rgb(52, 142, 68),
         auto_write: Color32::from_rgb(190, 50, 45),
         auto_touch: Color32::from_rgb(180, 122, 24),
         auto_latch: Color32::from_rgb(118, 80, 170),
-        meter_green: Color32::from_rgb(36, 160, 58),
+        meter_green: Color32::from_rgb(34, 197, 94),
         meter_yellow: Color32::from_rgb(190, 162, 20),
         meter_red: Color32::from_rgb(195, 42, 35),
         fader_track: Color32::from_rgb(120, 123, 129),
-        strip_bg: Color32::from_rgb(198, 200, 204),
-        strip_section: Color32::from_rgb(210, 212, 216),
-        slot_bg: Color32::from_rgb(194, 196, 201),
+        strip_bg: Color32::from_rgb(228, 233, 240),
+        strip_section: Color32::from_rgb(238, 242, 246),
+        slot_bg: Color32::from_rgb(214, 221, 230),
         automation_line: Color32::from_rgb(30, 32, 38),
-        menu_bar: Color32::from_rgb(204, 206, 210),
-        group_border: Color32::from_rgb(118, 121, 127),
-        mode_off: Color32::from_rgb(202, 212, 204),
-        counter_off: Color32::from_rgb(192, 212, 198),
-        counter_border: Color32::from_rgb(118, 121, 127),
-        counter_rule: Color32::from_rgb(188, 191, 196),
+        menu_bar: Color32::from_rgb(228, 233, 240),
+        group_border: Color32::from_rgb(174, 185, 199),
+        mode_off: Color32::from_rgb(238, 242, 246),
+        counter_off: Color32::from_rgb(238, 242, 246),
+        counter_border: Color32::from_rgb(14, 19, 25),
+        counter_rule: Color32::from_rgb(67, 80, 103),
         tool_bracket_off: Color32::from_rgb(172, 175, 181),
-        row_selected: Color32::from_rgb(174, 196, 226),
+        row_selected: Color32::from_rgb(206, 220, 243),
         visible_dot: Color32::from_rgb(86, 89, 96),
-        big_counter_bg: Color32::from_rgb(224, 226, 228),
-        header_selected: Color32::from_rgb(184, 200, 224),
-        strip_selected: Color32::from_rgb(184, 200, 224),
+        big_counter_bg: Color32::from_rgb(28, 35, 45),
+        header_selected: Color32::from_rgb(206, 220, 243),
+        strip_selected: Color32::from_rgb(206, 220, 243),
         marker_text: Color32::from_rgb(24, 25, 28),
-        playlist_lane: Color32::from_rgb(200, 202, 206),
-        universe_bg: Color32::from_rgb(198, 200, 204),
+        playlist_lane: Color32::from_rgb(218, 226, 236),
+        universe_bg: Color32::from_rgb(218, 226, 236),
         universe_view: Color32::from_rgb(40, 42, 48),
-        meter_bg: Color32::from_rgb(52, 54, 58),
+        meter_bg: Color32::from_rgb(28, 35, 45),
         meter_clip_off: Color32::from_rgb(92, 54, 54),
-        knob_bg: Color32::from_rgb(232, 233, 236),
-        knob_ring: Color32::from_rgb(116, 120, 128),
+        knob_bg: Color32::from_rgb(238, 242, 246),
+        knob_ring: Color32::from_rgb(143, 157, 173),
         knob_pointer: Color32::from_rgb(30, 32, 38),
-        section_label: Color32::from_rgb(56, 58, 64),
-        slot_well: Color32::from_rgb(212, 214, 218),
-        slot_empty: Color32::from_rgb(198, 200, 205),
+        section_label: Color32::from_rgb(82, 97, 117),
+        slot_well: Color32::from_rgb(214, 221, 230),
+        slot_empty: Color32::from_rgb(218, 226, 236),
         slot_face: [Color32::from_rgb(244, 245, 247), Color32::from_rgb(214, 216, 220)],
         slot_bypassed: [Color32::from_rgb(190, 210, 240), Color32::from_rgb(160, 186, 228)],
         slot_mark: Color32::from_rgb(92, 95, 102),
@@ -505,11 +505,11 @@ mod tests {
     }
 
     #[test]
-    fn neutral_dark_is_the_default() {
-        assert_eq!(ThemeMode::default(), ThemeMode::Dark);
-        assert_eq!(UiState::default().theme, ThemeMode::Dark);
+    fn light_is_the_default() {
+        assert_eq!(ThemeMode::default(), ThemeMode::Light);
+        assert_eq!(UiState::default().theme, ThemeMode::Light);
         let old: UiState = serde_json::from_value(json!({"show_tracks_list": true})).unwrap_or_default();
-        assert_eq!(old.theme, ThemeMode::Dark);
+        assert_eq!(old.theme, ThemeMode::Light);
     }
 
     #[test]
@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn theme_command_sets_and_reports_the_mode() {
         let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
-        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "dark"})));
+        assert_eq!(app.run("ui.theme", json!({})), Ok(json!({"mode": "light"})));
         assert_eq!(app.run("ui.theme", json!({"mode": "dark"})), Ok(json!({"mode": "dark"})));
         assert_eq!(app.ui.theme, ThemeMode::Dark);
         assert_eq!(app.run("ui.theme", json!({"mode": "light"})), Ok(json!({"mode": "light"})));

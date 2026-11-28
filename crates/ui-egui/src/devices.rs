@@ -486,7 +486,7 @@ pub fn browser(app: &mut SoundApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().id_salt("browser_plugin_groups").show(ui, |ui| {
         for (group, plugins) in groups {
             let id = ("browser_plugin_group", app.browser.grouping, app.browser.format, category.as_str(), group.as_str());
-            egui::CollapsingHeader::new(format!("{group} ({})", plugins.len())).id_salt(id).default_open(!query.is_empty()).show(ui, |ui| {
+            egui::CollapsingHeader::new(format!("{group} ({})", plugins.len())).id_salt(id).open((!query.is_empty()).then_some(true)).show(ui, |ui| {
                 for plugin in plugins {
                     let label = format!("{} · {}", plugin.name, plugin.format.label());
                     row(app, ui, &label, BrowserItem::Plugin(plugin.id));

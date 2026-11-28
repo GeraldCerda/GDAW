@@ -85,9 +85,9 @@ impl Default for Workspace {
                     SplitSize::FixedSecond(320.0 + MIDI_TAB_HEIGHT),
                     split(
                         SplitAxis::Horizontal,
-                        SplitSize::FixedFirst(168.0),
+                        SplitSize::FixedFirst(140.0),
                         tabs(Panel::Tracks),
-                        split(SplitAxis::Horizontal, SplitSize::FixedSecond(230.0), tabs(Panel::Canvas), tabs(Panel::Clips)),
+                        split(SplitAxis::Horizontal, SplitSize::FixedSecond(155.0), tabs(Panel::Canvas), tabs(Panel::Clips)),
                     ),
                     tabs(Panel::Midi),
                 )),

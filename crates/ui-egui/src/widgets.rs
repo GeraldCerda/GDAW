@@ -95,7 +95,7 @@ fn button_style(selected_fill: Color32, normal_icon: Color32, radius: u8) -> Ico
         normal: visuals(t.button, normal_icon),
         hovered: visuals(t.button_hi, normal_icon),
         pressed: Some(visuals(shade(t.button, -0.1), normal_icon)),
-        selected: visuals(selected_fill, Color32::WHITE),
+        selected: visuals(selected_fill, if crate::theme::is_light() && selected_fill == t.accent { t.mode_on_text } else { Color32::WHITE }),
         corner_radius: CornerRadius::same(radius),
         focus_stroke: Stroke::new(1.0, t.accent),
     }

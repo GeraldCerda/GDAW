@@ -2,7 +2,7 @@ name: Desktop verification
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui/light-workspace]
     paths:
       - "crates/**"
       - "apps/**"
@@ -49,6 +49,15 @@ jobs:
           file target/aarch64-apple-darwin/release/soundcraft
           test -x target/aarch64-apple-darwin/release/soundcraft-cli
       - name: Build and inspect Apple Silicon installer
+        env:
+          SOUNDCRAFT_BUILD_SHA: ${{ github.sha }}
         run: |
           bash packaging/macos/package.sh --arch aarch64 --skip-build
           test "$(find dist/release -maxdepth 1 -name 'gdaw-*-macos-aarch64.dmg' | wc -l | tr -d ' ')" = "1"
+      - name: Upload UI preview installer
+        if: github.ref == 'refs/heads/ui/light-workspace'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GDAW-UI-macOS-arm64
+          path: dist/release/gdaw-*-macos-aarch64.dmg
+          if-no-files-found: error

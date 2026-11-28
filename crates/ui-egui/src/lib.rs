@@ -210,7 +210,7 @@ impl Default for UiState {
             appearance_revision: 2,
             insert_views_revision: 1,
             configurations: Vec::new(),
-            theme: theme::ThemeMode::Dark,
+            theme: theme::ThemeMode::default(),
             window_size: [1600.0, 1000.0],
             window_maximized: false,
             ui_scale: 1.0,
