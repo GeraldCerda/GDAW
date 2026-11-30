@@ -614,6 +614,11 @@ pub fn plugin_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId, slot: usize, oc
         return;
     }
     if occupied {
+        if ui.button("Edit Parameters…").clicked() {
+            let address = if app.engine.session().track(id).is_some_and(|track| track.instrument_insert_slot() == Some(slot)) { soundcraft_mix::INSTRUMENT_SLOT } else { slot };
+            if !app.ui.plugin_windows.contains(&(id, address)) { app.ui.plugin_windows.push((id, address)); }
+            ui.close();
+        }
         if ui.button("Bypass").clicked() {
             run_pick(app, ui, "mix.insert_bypass", json!({"track": id.0, "slot": slot}));
         }
