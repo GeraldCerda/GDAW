@@ -78,15 +78,16 @@ enum Cmd {
         from: Samples,
         end: Option<Samples>,
         looped: Option<Range>,
+        intent: u64,
     },
-    Stop,
+    Stop { intent: u64 },
     Loop(Option<Range>),
     Locate(Samples),
 }
 
 struct PreparedPlayback {
     session: Arc<Session>,
-    mix: MixEngine,
+    mix: Option<MixEngine>,
     pending: Vec<Vec<f32>>,
     fresh: Vec<(TrackId, usize)>,
 }
@@ -97,13 +98,16 @@ struct PreparedInput {
 }
 
 impl PreparedPlayback {
-    fn new(session: Arc<Session>, instances: Vec<PreparedInstance>) -> Self {
+    fn new(session: Arc<Session>, instances: Vec<PreparedInstance>, rebuild: bool) -> Self {
+        if !rebuild && instances.is_empty() {
+            return Self { session, mix: None, pending: Vec::new(), fresh: Vec::new() };
+        }
         let fresh = instances.iter().map(|instance| (instance.track, instance.slot)).collect();
         let mut mix = new_engine(session.sample_rate.as_f64() as f32);
         mix.adopt(instances);
         mix.ensure_synced(&session);
         let pending = vec![vec![0.0; BLOCK]; soundcraft_mix::device_channels(&session)];
-        Self { session, mix, pending, fresh }
+        Self { session, mix: Some(mix), pending, fresh }
     }
 }
 
@@ -118,11 +122,40 @@ struct Shared {
     record_clock: RecordClock,
     position: AtomicI64,
     playing: AtomicBool,
+    transport_intent: AtomicU64,
+    transport_applied: AtomicU64,
     auditioning: AtomicBool,
     /// Speed × 1000.
     speed: AtomicU32,
     meters: MeterMailbox,
     session_pending: AtomicBool,
+}
+
+impl Shared {
+    fn request_transport(&self, playing: bool) -> u64 {
+        let mut old = self.transport_intent.load(Ordering::Acquire);
+        loop {
+            let next = (old.wrapping_add(2) & !1) | u64::from(playing);
+            match self.transport_intent.compare_exchange_weak(old, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return next,
+                Err(actual) => old = actual,
+            }
+        }
+    }
+
+    fn transport_playing(&self) -> bool {
+        let intent = self.transport_intent.load(Ordering::Acquire);
+        if intent != self.transport_applied.load(Ordering::Acquire) {
+            intent & 1 == 1
+        } else {
+            self.playing.load(Ordering::Acquire)
+        }
+    }
+
+    fn acknowledge_transport(&self, intent: u64, playing: bool) {
+        self.playing.store(playing, Ordering::Release);
+        self.transport_applied.store(intent, Ordering::Release);
+    }
 }
 
 const METER_TRACKS: usize = 4096;
@@ -243,6 +276,10 @@ struct Fault {
     beats: std::sync::atomic::AtomicU64,
     /// The UI has been told.
     reported: AtomicBool,
+    callback_count: AtomicU64,
+    deadline_misses: AtomicU64,
+    max_callback_ns: AtomicU64,
+    last_callback_frames: AtomicU64,
 }
 
 impl Fault {
@@ -404,16 +441,18 @@ impl AudioState {
                     break;
                 }
                 Cmd::Ready(mut ready) => {
-                    ready.mix.inherit(&mut self.mix, &ready.session, &self.session, &ready.fresh);
-                    let format_changed = self.pending.len() != ready.pending.len() || self.session.sample_rate != ready.session.sample_rate;
-                    std::mem::swap(&mut self.mix, &mut ready.mix);
-                    std::mem::swap(&mut self.session, &mut ready.session);
-                    if format_changed {
-                        std::mem::swap(&mut self.pending, &mut ready.pending);
-                        self.pending_len = 0;
-                        self.read = 0.0;
+                    if let Some(mix) = &mut ready.mix {
+                        mix.inherit(&mut self.mix, &ready.session, &self.session, &ready.fresh);
+                        let format_changed = self.pending.len() != ready.pending.len() || self.session.sample_rate != ready.session.sample_rate;
+                        std::mem::swap(&mut self.mix, mix);
+                        if format_changed {
+                            std::mem::swap(&mut self.pending, &mut ready.pending);
+                            self.pending_len = 0;
+                            self.read = 0.0;
+                        }
+                        self.fold = fold_gains(&ready.session);
                     }
-                    self.fold = fold_gains(&self.session);
+                    std::mem::swap(&mut self.session, &mut ready.session);
                     self.retired = Some(ready);
                     self.shared.session_pending.store(false, Ordering::Release);
                     break;
@@ -458,7 +497,7 @@ impl AudioState {
                     }
                 }
                 Cmd::OldSessions(tx) => self.old_sessions = Some(tx),
-                Cmd::Play { from, end, looped } => {
+                Cmd::Play { from, end, looped, intent } => {
                     self.audition_frames = 0;
                     self.pos = from;
                     self.end = end;
@@ -467,14 +506,17 @@ impl AudioState {
                     self.pending_len = 0;
                     self.read = 0.0;
                     self.mix.reset();
+                    self.shared.position.store(from, Ordering::Relaxed);
+                    self.shared.acknowledge_transport(intent, true);
                 }
                 Cmd::Loop(range) => self.looped = range.filter(|range| range.len() > 0),
-                Cmd::Stop => {
+                Cmd::Stop { intent } => {
                     self.audition_frames = 0;
                     self.playing = false;
                     self.end = None;
                     self.looped = None;
                     self.mix.reset();
+                    self.shared.acknowledge_transport(intent, false);
                 }
                 Cmd::Locate(at) => {
                     self.audition_frames = 0;
@@ -606,7 +648,7 @@ impl AudioState {
             let sample = |c: usize| {
                 let ch = self.pending.get(c);
                 let a = ch.and_then(|v| v.get(i0)).copied().unwrap_or(0.0);
-                let b = ch.and_then(|v| v.get(i0 + 1)).copied().unwrap_or(a);
+                let b = if i0 + 1 < self.pending_len { ch.and_then(|v| v.get(i0 + 1)).copied().unwrap_or(a) } else { a };
                 a + (b - a) * fr
             };
             if nch > 2 && channels < nch && self.session.outputs.len() <= 1 {
@@ -669,11 +711,12 @@ struct Side {
     retired_inputs: Option<Receiver<Box<PreparedInput>>>,
     retired_previews: Option<Receiver<Arc<soundcraft_model::SourceAudio>>>,
     latest_session: Option<Arc<Session>>,
+    last_graph_key: Option<(u32, usize, usize, usize)>,
 }
 
 impl Side {
     fn new(rate: f32, garbage: Receiver<Vec<Box<dyn Plugin>>>) -> Side {
-        Side { shadow: HashMap::new(), rate, editors: HashMap::new(), layouts: HashMap::new(), load_failures: Vec::new(), states: BTreeMap::new(), refused: HashSet::new(), garbage, old_sessions: None, retired_states: None, retired_inputs: None, retired_previews: None, latest_session: None }
+        Side { shadow: HashMap::new(), rate, editors: HashMap::new(), layouts: HashMap::new(), load_failures: Vec::new(), states: BTreeMap::new(), refused: HashSet::new(), garbage, old_sessions: None, retired_states: None, retired_inputs: None, retired_previews: None, latest_session: None, last_graph_key: None }
     }
 
     /// Drops retired instances (closing their editors first, inside the plugin's drop) and
@@ -707,6 +750,7 @@ impl Side {
     }
 
     fn forget(&mut self, key: (TrackId, usize)) {
+        self.last_graph_key = None;
         self.layouts.remove(&key);
         self.shadow.remove(&key);
         self.states.remove(&key);
@@ -761,7 +805,7 @@ impl Player {
     pub fn trouble(&self) -> Option<OutputTrouble> {
         #[cfg(not(target_arch = "wasm32"))]
         let stalled = {
-            let playing = self.shared.playing.load(Ordering::Relaxed) && !self.silent;
+            let playing = self.is_playing() && !self.silent;
             stalled(&mut self.watch.lock().unwrap_or_else(PoisonError::into_inner), self.fault.beats.load(Ordering::Relaxed), playing)
         };
         #[cfg(target_arch = "wasm32")]
@@ -782,7 +826,7 @@ impl Player {
     fn open(session: Arc<Session>, cfg: &AudioConfig) -> Player {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -956,9 +1000,14 @@ impl Player {
         if side.latest_session.is_none() || self.shared.session_pending.swap(true, Ordering::AcqRel) { return; }
         let Some(session) = side.latest_session.take() else { self.shared.session_pending.store(false, Ordering::Release); return };
         let instances = side.prepare(&session);
-        drop(side);
-        if self.send(Cmd::Ready(Box::new(PreparedPlayback::new(session, instances)))).is_err() {
+        let key = (session.sample_rate.hz(), soundcraft_mix::structure_fingerprint(&session), session.tracks.len(), session.busses.len());
+        let rebuild = side.last_graph_key != Some(key) || !instances.is_empty();
+        let ready = Box::new(PreparedPlayback::new(session, instances, rebuild));
+        if self.send(Cmd::Ready(ready)).is_err() {
+            side.last_graph_key = None;
             self.shared.session_pending.store(false, Ordering::Release);
+        } else {
+            side.last_graph_key = Some(key);
         }
     }
 
@@ -1063,8 +1112,8 @@ impl Player {
     /// Start playback at `from`, stopping at `end`, or looping `looped`.
     pub fn play(&self, from: Samples, end: Option<Samples>, looped: Option<Range>) {
         self.shared.position.store(from, Ordering::Relaxed);
-        self.shared.playing.store(true, Ordering::Relaxed);
-        let _ = self.send(Cmd::Play { from, end, looped });
+        let intent = self.shared.request_transport(true);
+        let _ = self.send(Cmd::Play { from, end, looped, intent });
     }
 
     pub fn set_loop(&self, range: Option<Range>) {
@@ -1089,8 +1138,8 @@ impl Player {
 
     pub fn stop(&self) {
         self.side().collect_garbage();
-        self.shared.playing.store(false, Ordering::Relaxed);
-        let _ = self.send(Cmd::Stop);
+        let intent = self.shared.request_transport(false);
+        let _ = self.send(Cmd::Stop { intent });
     }
 
     pub fn locate(&self, at: Samples) {
@@ -1122,11 +1171,21 @@ impl Player {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.shared.playing.load(Ordering::Relaxed)
+        !self.fault.failed.load(Ordering::Relaxed) && !self.fault.gone.load(Ordering::Relaxed)
+            && self.shared.transport_playing()
     }
 
     pub fn is_auditioning(&self) -> bool {
         self.shared.auditioning.load(Ordering::Relaxed)
+    }
+
+    pub fn callback_diagnostics(&self) -> [u64; 4] {
+        [
+            self.fault.callback_count.load(Ordering::Relaxed),
+            self.fault.deadline_misses.load(Ordering::Relaxed),
+            self.fault.max_callback_ns.load(Ordering::Relaxed),
+            self.fault.last_callback_frames.load(Ordering::Relaxed),
+        ]
     }
 
     pub fn meters(&self) -> MeterSnapshot {
@@ -1239,11 +1298,16 @@ where
     let frame = channels.max(1);
     let mut scratch = vec![0.0f32; 8192 * frame];
     let chunk = scratch.len();
+    #[cfg(not(target_arch = "wasm32"))]
+    let rate = u64::from(config.sample_rate.0.max(1));
     let (failed, guard, gone) = (Arc::clone(fault), Arc::clone(shared), Arc::clone(fault));
     device.build_output_stream(
         config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
             mark_audio_thread();
+            #[cfg(not(target_arch = "wasm32"))]
+            let started = std::time::Instant::now();
+            let frames = (data.len() / frame) as u64;
             for out in data.chunks_mut(chunk) {
                 let Some(s) = scratch.get_mut(..out.len()) else { return };
                 guarded_block(&failed, &guard, s, |d| {
@@ -1261,6 +1325,16 @@ where
                 });
                 for (o, x) in out.iter_mut().zip(s.iter()) {
                     *o = T::from_sample(*x);
+                }
+            }
+            failed.callback_count.fetch_add(1, Ordering::Relaxed);
+            failed.last_callback_frames.store(frames, Ordering::Relaxed);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let elapsed = started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+                failed.max_callback_ns.fetch_max(elapsed, Ordering::Relaxed);
+                if frames > 0 && elapsed > frames.saturating_mul(1_000_000_000) / rate {
+                    failed.deadline_misses.fetch_add(1, Ordering::Relaxed);
                 }
             }
         },
@@ -1340,6 +1414,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fader_and_selection_updates_need_no_new_mix_graph() {
+        let mut session = soundcraft_model::Session::default();
+        let track = session.add_track(soundcraft_model::TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let original = Arc::new(session);
+        let mut changed = (*original).clone();
+        changed.track_mut(track).unwrap().mixer.volume_db = -9.0;
+        changed.track_mut(track).unwrap().mixer.pan[0] = -0.25;
+        changed.edit.selection = Range::new(12, 24);
+        assert_eq!(soundcraft_mix::structure_fingerprint(&original), soundcraft_mix::structure_fingerprint(&changed));
+        let changed = Arc::new(changed);
+        let prepared = PreparedPlayback::new(Arc::clone(&changed), Vec::new(), false);
+        assert!(prepared.mix.is_none());
+        assert!(prepared.pending.is_empty());
+        assert!(PreparedPlayback::new(original, Vec::new(), true).mix.is_some());
+        assert_eq!(prepared.session.track(track).unwrap().mixer.volume_db, -9.0);
+    }
+
+    #[test]
+    fn pending_play_survives_an_older_callback_state() {
+        let shared = Shared {
+            position: AtomicI64::new(0), playing: AtomicBool::new(false),
+            transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0),
+            auditioning: AtomicBool::new(false), speed: AtomicU32::new(1000),
+            meters: MeterMailbox::default(), session_pending: AtomicBool::new(false),
+            record_clock: RecordClock::default(),
+        };
+        let play = shared.request_transport(true);
+        shared.playing.store(false, Ordering::Relaxed);
+        assert!(shared.transport_playing());
+        let stop = shared.request_transport(false);
+        shared.acknowledge_transport(play, true);
+        assert!(!shared.transport_playing());
+        shared.acknowledge_transport(stop, false);
+        assert!(!shared.transport_playing());
+        let play = shared.request_transport(true);
+        shared.acknowledge_transport(play, true);
+        assert!(shared.transport_playing());
+        shared.playing.store(false, Ordering::Release);
+        assert!(!shared.transport_playing());
+    }
+
+    #[test]
     fn reusable_meter_snapshot_updates_and_drops_stale_tracks() {
         let keep = TrackId(1);
         let stale = TrackId(2);
@@ -1358,7 +1474,7 @@ mod tests {
     fn a_block_that_panics_goes_silent_and_is_reported_once() {
         let shared = Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(true), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(true), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1401,7 +1517,7 @@ mod tests {
         let s = Arc::new(soundcraft_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1409,7 +1525,7 @@ mod tests {
         });
         let (tx, rx) = channel();
         let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
-        tx.send(Cmd::Play { from: 0, end: Some(1000), looped: None }).unwrap();
+        tx.send(Cmd::Play { from: 0, end: Some(1000), looped: None, intent: 0 }).unwrap();
         let mut out = vec![0.0f32; 4096];
         st.fill(&mut out, 2);
         assert!(shared.position.load(Ordering::Relaxed) >= 1000);
@@ -1421,7 +1537,7 @@ mod tests {
         let s = Arc::new(soundcraft_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1429,7 +1545,7 @@ mod tests {
         });
         let (tx, rx) = channel();
         let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
-        tx.send(Cmd::Play { from: 0, end: None, looped: None }).unwrap();
+        tx.send(Cmd::Play { from: 0, end: None, looped: None, intent: 0 }).unwrap();
         let mut out = vec![0.0f32; 2 * 64];
         st.fill(&mut out, 2);
         assert_eq!(shared.position.load(Ordering::Relaxed), 64);
@@ -1448,7 +1564,7 @@ mod tests {
         let s = Arc::new(s);
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1456,7 +1572,7 @@ mod tests {
         });
         let (tx, rx) = channel();
         let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::clone(&s), 48_000.0, channel().0);
-        tx.send(Cmd::Play { from: 0, end: None, looped: None }).unwrap();
+        tx.send(Cmd::Play { from: 0, end: None, looped: None, intent: 0 }).unwrap();
         // An 8-channel device: channels in order, the rest silent.
         let mut out = vec![0.0f32; 8 * 256];
         st.fill(&mut out, 8);
@@ -1483,7 +1599,7 @@ mod tests {
         let s = Arc::new(s);
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1577,7 +1693,7 @@ mod tests {
     fn replaced_sessions_are_freed_on_the_ui_thread() {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1608,7 +1724,7 @@ mod tests {
         let s = Arc::new(soundcraft_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1616,7 +1732,7 @@ mod tests {
         });
         let (tx, rx) = channel();
         let mut st = AudioState::new(rx, Arc::clone(&shared), s, 48_000.0, channel().0);
-        tx.send(Cmd::Play { from: 0, end: None, looped: Some(Range::new(0, 1000)) }).unwrap();
+        tx.send(Cmd::Play { from: 0, end: None, looped: Some(Range::new(0, 1000)), intent: 0 }).unwrap();
         let mut out = vec![0.0f32; 20_000];
         st.fill(&mut out, 2);
         let p = shared.position.load(Ordering::Relaxed);
@@ -1645,7 +1761,7 @@ mod tests {
             tr.mixer.inserts[0] = Some(ins);
             let shared = Arc::new(Shared {
                 position: AtomicI64::new(0),
-                playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+                playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
                 speed: AtomicU32::new(1000),
                 meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1653,7 +1769,7 @@ mod tests {
             });
             let (tx, rx) = channel();
             let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(s), 48_000.0, channel().0);
-            tx.send(Cmd::Play { from: 0, end: None, looped: None }).unwrap();
+            tx.send(Cmd::Play { from: 0, end: None, looped: None, intent: 0 }).unwrap();
             let mut out = vec![0.0f32; 2 * 512];
             let mut before = 0.0f32;
             for _ in 0..9 {
@@ -1678,7 +1794,7 @@ mod tests {
         s.track_mut(t).unwrap().mixer.input_monitor = true;
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
-            playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
@@ -1688,7 +1804,7 @@ mod tests {
         let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(s), 48_000.0, channel().0);
         let ring = record::InputRing::new(1, 48_000);
         tx.send(Cmd::Input(Arc::clone(&ring))).unwrap();
-        tx.send(Cmd::Play { from: 0, end: Some(1000), looped: None }).unwrap();
+        tx.send(Cmd::Play { from: 0, end: Some(1000), looped: None, intent: 0 }).unwrap();
         let mut out = vec![0.0f32; 4096];
         st.fill(&mut out, 2);
         assert!(!shared.playing.load(Ordering::Relaxed));
@@ -1709,7 +1825,7 @@ mod audition_transport_tests {
         let track = session.add_track(soundcraft_model::TrackKind::Instrument, soundcraft_model::ChannelFormat::Stereo, None);
         session.track_mut(track).unwrap().instrument = Some(soundcraft_model::Insert::new("drum_rack"));
         let shared = Arc::new(Shared {
-            position: AtomicI64::new(0), playing: AtomicBool::new(false), auditioning: AtomicBool::new(false), speed: AtomicU32::new(1000),
+            position: AtomicI64::new(0), playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false), speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
             session_pending: AtomicBool::new(false),
             record_clock: RecordClock::default(),
@@ -1720,7 +1836,7 @@ mod audition_transport_tests {
         state.drain();
         assert!(state.mix.monitor_only);
         assert!(state.audition_frames > 0);
-        sender.send(Cmd::Play { from: 0, end: None, looped: None }).unwrap();
+        sender.send(Cmd::Play { from: 0, end: None, looped: None, intent: 0 }).unwrap();
         state.drain();
         assert_eq!(state.audition_frames, 0);
         assert!(state.mix.audition_track.is_none());
@@ -1756,7 +1872,7 @@ mod long_preview_lifetime_tests {
         rack.params.insert("pad36.tune".into(),-12.0);
         session.track_mut(track).unwrap().instrument=Some(rack);
         let shared=Arc::new(Shared {
-            position:AtomicI64::new(0), playing:AtomicBool::new(false), auditioning:AtomicBool::new(false),
+            position:AtomicI64::new(0), playing:AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning:AtomicBool::new(false),
             speed:AtomicU32::new(1000), meters:MeterMailbox::default(), session_pending:AtomicBool::new(false), record_clock:RecordClock::default(),
         });
         let (sender,receiver)=channel();
@@ -1769,7 +1885,7 @@ mod long_preview_lifetime_tests {
         sender.send(Cmd::Audition(track,37)).unwrap();
         state.drain();
         assert_eq!(state.audition_frames,44_100);
-        sender.send(Cmd::Stop).unwrap();
+        sender.send(Cmd::Stop { intent: 0 }).unwrap();
         state.drain();
         assert!(!shared.auditioning.load(Ordering::Relaxed));
     }
@@ -1785,7 +1901,7 @@ mod sample_browser_preview_tests {
     #[test]
     fn sample_preview_resamples_without_moving_transport_and_returns_retired_audio() {
         let shared = Arc::new(Shared {
-            position: AtomicI64::new(1234), playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
+            position: AtomicI64::new(1234), playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
             speed: AtomicU32::new(1000), meters: MeterMailbox::default(), session_pending: AtomicBool::new(false), record_clock: RecordClock::default(),
         });
         let (sender, receiver) = channel();

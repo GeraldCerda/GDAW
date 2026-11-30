@@ -25,13 +25,14 @@ const COLUMN_TITLES_H: f32 = 16.0;
 /// An optional Edit-window column: view id, menu label, title and width.
 type Column = (&'static str, &'static str, &'static str, f32);
 
-const COLUMNS: [Column; 6] = [
+const COLUMNS: [Column; 7] = [
     ("inserts_ae", "Inserts A-E", "INSERTS A-E", 92.0),
     ("inserts_fj", "Inserts F-J", "INSERTS F-J", 92.0),
     ("sends_ae", "Sends A-E", "SENDS A-E", PLUGIN_COLUMN_W),
     ("sends_fj", "Sends F-J", "SENDS F-J", PLUGIN_COLUMN_W),
     ("io", "I/O", "I/O", 94.0),
     ("comments", "Comments", "COMMENTS", COLUMN_W),
+    ("mix_controls", "Volume / Pan", "VOL / PAN", 110.0),
 ];
 
 /// Optional Edit-window columns (View › Edit Window Views) that are switched on, left to right.
@@ -515,7 +516,29 @@ fn loop_brace(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect) {
     if set.on_hover_text("Click to set the loop brace to your time selection (Cmd+L)").clicked() {
         let _ = app.run("transport.loop", json!({"selection": true}));
     }
-    let Some(range) = s.edit.arrangement_loop.filter(|range| range.len() > 0) else { return };
+    let existing = s.edit.arrangement_loop.filter(|range| range.len() > 0);
+    let empty_spans = match existing {
+        Some(range) => [
+            Rect::from_min_max(row.min, pos2((x_of(&s, tl, range.start) - 4.0).clamp(row.min.x, row.max.x), row.max.y)),
+            Rect::from_min_max(pos2((x_of(&s, tl, range.end) + 4.0).clamp(row.min.x, row.max.x), row.min.y), row.max),
+        ],
+        None => [row, Rect::NOTHING],
+    };
+    if !app.engine.transport.recording {
+        for (index, hit) in empty_spans.into_iter().enumerate() {
+            if hit.width() < 2.0 { continue; }
+            let response = ui.interact(hit, ui.id().with(("new_loop", index)), Sense::drag());
+            if let Some(range) = ruler_drag_range(ui, &response, &s, tl) {
+                let preview = Rect::from_min_max(pos2(x_of(&s, tl, range.start), row.min.y + 1.0), pos2(x_of(&s, tl, range.end), row.max.y - 1.0));
+                ui.painter().with_clip_rect(row).rect(preview, 1.0, tokens.panel_bg2, Stroke::new(1.0, tokens.accent), StrokeKind::Inside);
+                if response.drag_stopped() && range.len() > 0 {
+                    let _ = app.run("transport.loop", json!({"start": range.start, "end": range.end, "enabled": true}));
+                }
+            }
+            response.on_hover_text("Drag to create a loop range");
+        }
+    }
+    let Some(range) = existing else { return };
     let brace = Rect::from_min_max(pos2(x_of(&s, tl, range.start), row.min.y + 1.0), pos2(x_of(&s, tl, range.end), row.max.y - 1.0));
     let painter = ui.painter().with_clip_rect(row);
     let color = if s.edit.loop_playback { tokens.accent } else { tokens.text_dim };
@@ -547,6 +570,21 @@ fn loop_brace(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect) {
         }
         response.on_hover_text(if app.engine.transport.recording { "Finish recording before changing the loop brace" } else if part == "body" { "Drag to move the loop" } else { "Drag to resize the loop" });
     }
+}
+
+fn ruler_drag_range(ui: &Ui, response: &egui::Response, s: &Session, tl: Rect) -> Option<Range> {
+    let to_sample = |x: f32| drag_snap(s, sample_at(s, tl, x).max(0), ui.input(|i| i.modifiers.command));
+    if response.drag_started() {
+        let anchor = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos())?;
+        let start = to_sample(anchor.x);
+        ui.data_mut(|data| data.insert_temp(response.id, start));
+    }
+    if response.dragged() || response.drag_stopped() {
+        let start = ui.data(|data| data.get_temp::<Samples>(response.id))?;
+        let pointer = response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos())?;
+        return Some(Range::new(start, to_sample(pointer.x)));
+    }
+    None
 }
 
 fn draw_rulers(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect, rulers: &[String]) {
@@ -693,13 +731,23 @@ fn draw_rulers(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect, rulers: &[
             _ => {
                 if let Some(f) = fmt {
                     timebase_ruler(ui, &painter, &s, tl, row, view, f, s.frame_rate, i + 1 == rulers.len());
-                    // Clicking a timebase ruler locates.
                     let resp = ui.interact(row, ui.id().with(("ruler", id.as_str())), Sense::click_and_drag());
-                    if (resp.clicked() || resp.dragged())
-                        && let Some(p) = resp.interact_pointer_pos()
-                    {
-                        let at = sample_at(&s, tl, p.x).max(0);
-                        let _ = app.run("transport.locate", json!({"at": at}));
+                    if !app.engine.transport.recording {
+                        let preview = ruler_drag_range(ui, &resp, &s, tl);
+                        let selection = preview.unwrap_or(s.edit.selection);
+                        if !selection.is_empty() {
+                            let highlight = Rect::from_min_max(pos2(x_of(&s, tl, selection.start), row.min.y), pos2(x_of(&s, tl, selection.end), row.max.y)).intersect(row);
+                            if highlight.is_positive() {
+                                painter.rect_filled(highlight, 0.0, t.selection);
+                            }
+                        }
+                        if resp.drag_stopped() && let Some(range) = preview {
+                            let _ = app.run("edit.select", json!({"start": range.start, "end": range.end}));
+                        } else if resp.clicked() && let Some(p) = resp.interact_pointer_pos() {
+                            let at = drag_snap(&s, sample_at(&s, tl, p.x).max(0), ui.input(|i| i.modifiers.command));
+                            let _ = app.run("edit.select", json!({"start": at, "end": at}));
+                            let _ = app.run("transport.locate", json!({"at": at}));
+                        }
                     }
                 }
             }
@@ -1345,6 +1393,7 @@ fn column_ui(ui: &mut Ui, col: &str, r: Rect) -> Ui {
 fn header_column(app: &mut SoundApp, ui: &mut Ui, track: &Track, col: &str, r: Rect, head_bg: Color32) {
     match col {
         "io" => io_column(app, ui, track, r),
+        "mix_controls" => mix_controls_column(app, ui, track, r),
         "comments" => {
             ui.painter().rect_filled(r, 0.0, head_bg);
             ui.painter().vline(r.min.x, r.y_range(), Stroke::new(1.0, Tokens::current().border));
@@ -1356,6 +1405,56 @@ fn header_column(app: &mut SoundApp, ui: &mut Ui, track: &Track, col: &str, r: R
             }
         }
         _ => plugin_column(app, ui, track, col, r),
+    }
+}
+
+fn mix_controls_column(app: &mut SoundApp, ui: &mut Ui, track: &Track, r: Rect) {
+    let t = Tokens::current();
+    ui.painter().rect_filled(r, 0.0, t.slot_well);
+    if matches!(track.kind, TrackKind::Folder | TrackKind::Video | TrackKind::Midi) { return; }
+    let id = track.id;
+    let mut child = column_ui(ui, "mix_controls", r);
+    child.set_clip_rect(r.intersect(ui.clip_rect()));
+    child.spacing_mut().interact_size = vec2(10.0, 13.0);
+    child.spacing_mut().button_padding = vec2(1.0, 0.0);
+    let available = r.shrink2(vec2(3.0, 1.0));
+    let tall = available.height() >= 34.0;
+    let height = available.height().min(17.0);
+    let pan_count = track.mixer.pan.len().min(2);
+    let vol_width = if tall || pan_count == 0 { available.width() } else { available.width() * 0.40 };
+    let vol_rect = Rect::from_min_size(available.min, vec2(vol_width, height));
+    let mut db = track.mixer.volume_db;
+    let volume = child.push_id((id.0, "volume"), |ui| {
+        ui.put(vol_rect, egui::DragValue::new(&mut db).range(-144.0..=12.0).speed(0.15).fixed_decimals(1).suffix(" dB"))
+    }).inner;
+    volume.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, true, format!("{} Edit Volume", track.name)));
+    let reset = volume.clicked() && child.input(|i| i.modifiers.alt);
+    if reset { db = 0.0; }
+    if volume.drag_started() {
+        app.gesture = Some(Gesture::Fader { track: id, start_db: track.mixer.volume_db });
+    }
+    if volume.changed() || reset {
+        let _ = app.engine.execute_merged("mix.volume", &json!({"track": id.0, "db": db}), &format!("fader:{}", id.0));
+    }
+    volume.on_hover_text("Volume: drag or click to type; Option-click resets");
+    if pan_count == 0 || matches!(track.kind, TrackKind::Master | TrackKind::Vca) { return; }
+    let x = if tall { available.min.x } else { available.min.x + vol_width };
+    let y = if tall { available.min.y + height + 1.0 } else { available.min.y };
+    let width = (available.max.x - x) / pan_count as f32;
+    for (index, value) in track.mixer.pan.iter().copied().enumerate().take(pan_count) {
+        let mut percent = value * 100.0;
+        let rect = Rect::from_min_size(pos2(x + width * index as f32, y), vec2(width, height));
+        let label = if pan_count == 1 { "Pan" } else if index == 0 { "L" } else { "R" };
+        let resp = child.push_id((id.0, "pan", index), |ui| {
+            ui.put(rect, egui::DragValue::new(&mut percent).range(-100.0..=100.0).speed(0.5).fixed_decimals(0).prefix(format!("{label} ")))
+        }).inner;
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, true, format!("{} Edit Pan {label}", track.name)));
+        let reset = resp.clicked() && child.input(|i| i.modifiers.alt);
+        if reset { percent = if pan_count == 1 { 0.0 } else if index == 0 { -100.0 } else { 100.0 }; }
+        if resp.changed() || reset {
+            let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "index": index, "pan": percent / 100.0}), &format!("pan:{}:{index}", id.0));
+        }
+        resp.on_hover_text("Pan: drag or click to type; Option-click resets");
     }
 }
 
@@ -2886,6 +2985,29 @@ mod tests {
         h.input_mut().max_texture_side = Some(8192);
         h.run_steps(4);
         h
+    }
+
+    #[test]
+    fn time_ruler_drag_selects_grid_range_and_empty_loop_lane_creates_loop() {
+        let mut engine = soundcraft_engine::Engine::default();
+        engine.execute("track.new", &json!({"name": "Audio"})).unwrap();
+        engine.execute("edit.mode", &json!({"mode": "grid"})).unwrap();
+        let mut h = harness_with(engine);
+        let tl = timeline(&h);
+        let s = h.state().engine.session();
+        let rulers_h = s.edit.rulers.iter().map(|r| ruler_height(r)).sum::<f32>() + 28.0 + if edit_columns(s).is_empty() { 0.0 } else { COLUMN_TITLES_H };
+        let ruler_top = tl.min.y - rulers_h;
+        let ruler_offset = s.edit.rulers.iter().take_while(|r| TimeFormat::from_id(r).is_none()).map(|r| ruler_height(r)).sum::<f32>();
+        let x1 = tl.min.x + 28.0;
+        let x2 = tl.min.x + 130.0;
+        let expected = Range::new(snap(s, sample_at(s, tl, x1)), snap(s, sample_at(s, tl, x2)));
+        let y = ruler_top + 25.0 + ruler_offset + 8.0;
+        drag(&mut h, pos2(x1, y), pos2(x2, y));
+        assert_eq!(h.state().engine.session().edit.selection, expected);
+        let loop_y = ruler_top + 12.0;
+        drag(&mut h, pos2(x1, loop_y), pos2(x2, loop_y));
+        assert_eq!(h.state().engine.session().edit.arrangement_loop, Some(expected));
+        assert!(h.state().engine.session().edit.loop_playback);
     }
 
     #[test]

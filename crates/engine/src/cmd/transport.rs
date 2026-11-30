@@ -8,10 +8,11 @@ use serde_json::json;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "transport.play", "Play", [], Some("Space"), "{from?: position}", always, |e, p| {
-            if let Some(at) = position_param(e, "transport.play", p, "from")? {
-                e.transport_requests.push(TransportRequest::Locate(at.max(0)));
-            }
-            e.transport_requests.push(TransportRequest::Play);
+            let request = match position_param(e, "transport.play", p, "from")? {
+                Some(at) => TransportRequest::PlayFrom(at.max(0)),
+                None => TransportRequest::Play,
+            };
+            e.transport_requests.push(request);
             Ok(json!({}))
         }),
         cmd!(noundo "transport.stop", "Stop", [], Some("Space"), "{}", always, |e, _| { e.transport_requests.push(TransportRequest::Stop); Ok(json!({})) }),

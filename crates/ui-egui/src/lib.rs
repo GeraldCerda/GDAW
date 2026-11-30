@@ -1198,7 +1198,7 @@ impl SoundApp {
     fn handle_transport(&mut self, dt: f32) {
         let reqs: Vec<TransportRequest> = std::mem::take(&mut self.engine.transport_requests);
         for r in reqs {
-            if self.engine.transport.recording && matches!(&r, TransportRequest::Locate(_) | TransportRequest::PlaySelection | TransportRequest::HalfSpeed) {
+            if self.engine.transport.recording && matches!(&r, TransportRequest::Locate(_) | TransportRequest::PlayFrom(_) | TransportRequest::PlaySelection | TransportRequest::HalfSpeed) {
                 self.ui.status = "Finish this recording before moving the playback position or speed".into();
                 continue;
             }
@@ -1236,6 +1236,11 @@ impl SoundApp {
                     if !self.is_playing() {
                         if self.engine.transport.record_ready { self.start_recording(); } else { self.play_from_selection(); }
                     }
+                }
+                TransportRequest::PlayFrom(at) => {
+                    let edit = &self.engine.session().edit;
+                    let range = edit.loop_playback.then_some(edit.arrangement_loop.unwrap_or(edit.selection)).filter(|range| range.len() > 0);
+                    self.start_play(at, None, range);
                 }
                 TransportRequest::Stop | TransportRequest::Pause => self.stop_play(),
                 TransportRequest::TogglePlay => {
@@ -1539,6 +1544,10 @@ impl SoundApp {
             "dialog": self.dialogs.open_name(),
             "frame_ms": self.frame_ms,
             "audio_device": self.player.as_ref().map(|p| p.device_name.clone()),
+            "audio_callback": self.player.as_ref().map(|p| {
+                let [callbacks, deadline_misses, max_callback_ns, frames] = p.callback_diagnostics();
+                json!({"callbacks": callbacks, "deadline_misses": deadline_misses, "max_callback_ns": max_callback_ns, "last_callback_frames": frames, "device_rate": p.device_rate, "silent": p.silent})
+            }),
             "input_device": self.recorder.as_ref().map(|recorder| recorder.device_name.clone()),
             "input_status": self.input_status(),
             "output_status": self.output_status(),
@@ -1623,6 +1632,20 @@ mod tests {
         app.handle_transport(0.01);
         assert!(app.is_playing());
         assert!(!app.engine.transport.recording);
+    }
+
+    #[test]
+    fn explicit_play_start_overrides_edit_selection_without_mutating_it() {
+        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        app.run("edit.select", json!({"start": 1000, "end": 2000})).unwrap();
+        let selection = app.engine.session().edit.selection;
+        app.run("transport.play", json!({"from": 2_646_000})).unwrap();
+        app.handle_transport(0.0);
+        assert_eq!(app.position(), 2_646_000);
+        assert_eq!(app.engine.session().edit.selection, selection);
+        app.run("transport.play", json!({"from": 4_410_000})).unwrap();
+        app.handle_transport(0.0);
+        assert_eq!(app.position(), 4_410_000);
     }
 
     #[test]

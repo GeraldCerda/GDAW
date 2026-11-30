@@ -22,7 +22,7 @@ macro_rules! radio {
 }
 
 /// Edit window column views (View › Edit Window Views).
-pub const EDIT_VIEWS: [&str; 14] = [
+pub const EDIT_VIEWS: [&str; 15] = [
     "edit_view.comments",
     "edit_view.mic_preamps",
     "edit_view.instruments",
@@ -31,6 +31,7 @@ pub const EDIT_VIEWS: [&str; 14] = [
     "edit_view.sends_ae",
     "edit_view.sends_fj",
     "edit_view.io",
+    "edit_view.mix_controls",
     "edit_view.object",
     "edit_view.realtime_properties",
     "edit_view.track_color",
@@ -85,6 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
         flag!("view.edit_sends_ae", "Sends A-E", ["View", "Edit Window Views"], "edit_view.sends_ae"),
         flag!("view.edit_sends_fj", "Sends F-J", ["View", "Edit Window Views"], "edit_view.sends_fj"),
         flag!("view.edit_io", "I/O", ["View", "Edit Window Views"], "edit_view.io"),
+        flag!("view.edit_mix_controls", "Volume / Pan", ["View", "Edit Window Views"], "edit_view.mix_controls"),
         flag!("view.edit_object", "Object", ["View", "Edit Window Views"], "edit_view.object"),
         flag!("view.edit_realtime_properties", "Real-Time Properties", ["View", "Edit Window Views"], "edit_view.realtime_properties"),
         flag!("view.edit_track_color", "Track Color", ["View", "Edit Window Views"], "edit_view.track_color"),

@@ -60,6 +60,7 @@ pub enum TransportRequest {
     /// Stop the old session's transport without applying stop-time edits to the new document.
     ResetSession,
     Play,
+    PlayFrom(Samples),
     Stop,
     TogglePlay,
     Record,
@@ -165,6 +166,7 @@ pub fn starter_session(name: impl Into<String>, sample_rate: soundcraft_time::Sa
     session.edit.set_flag("edit_view.inserts_ae", true);
     session.edit.set_flag("edit_view.sends_ae", true);
     session.edit.set_flag("edit_view.io", true);
+    session.edit.set_flag("edit_view.mix_controls", true);
     session.edit.set_flag("edit_view.instruments", true);
     session
 }

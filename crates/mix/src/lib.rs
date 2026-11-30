@@ -1621,7 +1621,7 @@ impl ClipFx {
 }
 
 /// Hash of everything `sync`/`processing_order` depend on (tracks, kinds, routing, plugins, sends).
-fn structure_fingerprint(s: &Session) -> usize {
+pub fn structure_fingerprint(s: &Session) -> usize {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for path in &s.outputs { path.name.hash(&mut h); path.first_channel.hash(&mut h); path.format.hash(&mut h); }
