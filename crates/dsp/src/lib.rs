@@ -289,6 +289,7 @@ pub trait PluginEditor: Send {
     /// Tells the editor that a parameter changed elsewhere (generic editor, automation), so the
     /// GUI shows it. Values are in SoundCraft units.
     fn set_param(&mut self, _id: &str, _value: f32) {}
+    fn parameter_text(&self, _id: &str, _value: f32) -> Option<String> { None }
     fn take_gestures(&mut self) -> Vec<(String, bool)> { Vec::new() }
 }
 
