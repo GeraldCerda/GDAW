@@ -24,6 +24,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.clip_list_view", "Clip List", "View > Other Displays > Clip List", None),
     ("window.narrow_mix", "Narrow Mix", "View > Narrow Mix", Some("Cmd+Alt+M")),
     ("window.session_info", "Session Info", "", None),
+    ("window.recent_sessions", "Recent Sessions", "File > Recent Sessions...", None),
     ("window.audio_health", "Session Audio Health", "", None),
     ("window.about", "About SoundCraft", "", None),
     ("window.close", "Close Window", "Window > Close Window", Some("Cmd+W")),
@@ -206,6 +207,7 @@ pub fn tree() -> Vec<MenuNode> {
     for line in catalog::catalog() {
         insert_path(&mut roots, line);
     }
+    insert_path(&mut roots, "File > Recent Sessions...");
     insert_path(&mut roots, "Window > Reset Panel Layout");
     insert_path(&mut roots, "Setup > Routing Diagnostics");
     insert_path(&mut roots, "File > Export > Portable GDAW Project...");
@@ -486,6 +488,10 @@ fn wants_dialog(id: &str) -> bool {
 
 /// Handle UI-layer commands. Returns None when `id` is not a UI command.
 pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    if id == "window.recent_sessions" {
+        app.dialogs.open_for_command(&app.engine, "session.open");
+        return Some(Ok(json!({"visible": true})));
+    }
     if id == "window.developer_api" {
         app.ui.show_developer_api = p.get("value").and_then(Value::as_bool).unwrap_or(!app.ui.show_developer_api);
         return Some(Ok(json!({"visible": app.ui.show_developer_api})));
