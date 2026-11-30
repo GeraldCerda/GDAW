@@ -1790,6 +1790,14 @@ impl EditorLink {
     }
 
     /// Shows a value change in the editor (`setParamNormalized`, main thread).
+    pub fn parameter_text(&self, id: u32, normalized: f64) -> Option<String> {
+        if !window::on_main_thread() || !normalized.is_finite() { return None; }
+        let g = self.inner.try_lock().ok()?;
+        let c = g.controller.as_ref()?;
+        let mut value: sv::String128 = [0; 128];
+        ok(unsafe { c.getParamStringByValue(id, normalized.clamp(0.0, 1.0), &mut value) }).then(|| read_c16(&value)).filter(|text| !text.is_empty())
+    }
+
     pub fn set_normalized(&self, id: u32, n: f64) {
         if !window::on_main_thread() || !n.is_finite() {
             return;
