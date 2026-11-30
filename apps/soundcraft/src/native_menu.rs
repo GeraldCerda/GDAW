@@ -47,7 +47,7 @@ impl NativeMenu {
         app_menu.append(&MenuItem::with_id("hide_others", "Hide Others", true, None))?;
         app_menu.append(&PredefinedMenuItem::show_all(None))?;
         app_menu.append(&PredefinedMenuItem::separator())?;
-        native.add_item(app, &app_menu, "Quit G", "", Some("app.quit".into()))?;
+        native.add_item(app, &app_menu, "Quit GDAW", "", Some("app.quit".into()))?;
         native.menu.append(&app_menu)?;
         let aliases = menus::ui_aliases();
         for root in menus::tree() {
@@ -81,6 +81,8 @@ impl NativeMenu {
         // egui owns keyboard shortcuts, so a key press is dispatched only once.
         let accelerator = if command.as_deref() == Some("window.preferences") {
             Some(muda::accelerator::Accelerator::new(Some(muda::accelerator::Modifiers::SUPER), muda::accelerator::Code::Comma))
+        } else if command.as_deref() == Some("app.quit") {
+            Some(muda::accelerator::Accelerator::new(Some(muda::accelerator::Modifiers::SUPER), muda::accelerator::Code::KeyQ))
         } else { None };
         let item = CheckMenuItem::new(label, enabled, checked, accelerator);
         parent.append(&item)?;
