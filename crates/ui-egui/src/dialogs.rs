@@ -523,7 +523,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         && !saving_path(cmd)
                         && key != "dir"
                         && ui.button("Browse…").clicked()
-                        && let Some(p) = pick(cmd, if cmd == "session.open" { std::slice::from_ref(&path.as_str()) } else { &[] })
+                        && let Some(p) = (if cmd == "session.open" { pick(cmd, &[path.as_str()]) } else { pick(cmd, &[]) })
                     {
                         *path = p;
                     }
