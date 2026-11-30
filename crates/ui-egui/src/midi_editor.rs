@@ -383,17 +383,21 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
                 } else {
                     app.midi.selected = vec![i];
                 }
-                // Audition on the instrument would go here (needs a live MIDI input path).
+                if !app.is_playing() && let (Some(player), Some(note)) = (&app.player, sequence.notes.get(i)) {
+                    player.audition(track, note.pitch);
+                }
             }
             None if s.edit.tool == Tool::Pencil || resp.double_clicked() => {
                 let pitch = pitch_at(p.y).clamp(0, 127);
                 let ticks = (f64::from(p.x - roll.min.x) / px_per_tick).max(0.0);
                 let start = ((ticks / grid_ticks as f64).floor() as i64).saturating_mul(grid_ticks);
-                let _ = app.run(
+                if let Ok(result) = app.run(
                     "midi.note_add",
                     json!({"clip": cid.0, "pitch": pitch, "start_ticks": start.max(0), "length_ticks": grid_ticks, "velocity": 100}),
-                );
-                app.midi.selected.clear();
+                ) {
+                    app.midi.selected = result["index"].as_u64().map(|index| vec![index as usize]).unwrap_or_default();
+                    if !app.is_playing() && let Some(player) = &app.player { player.audition(track, pitch as u8); }
+                }
             }
             None => app.midi.selected.clear(),
         }
