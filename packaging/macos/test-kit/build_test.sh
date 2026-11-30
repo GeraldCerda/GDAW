@@ -128,6 +128,7 @@ printf 'APPL????' > "$app/Contents/PkgInfo"
 /usr/bin/codesign --force --sign - --timestamp=none --entitlements "$source_dir/packaging/macos/entitlements.plist" "$app/Contents/MacOS/GDAW"
 /usr/bin/codesign --force --sign - --timestamp=none --entitlements "$source_dir/packaging/macos/entitlements.plist" "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
+staged_hash="$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/GDAW" | /usr/bin/awk '{print $1}')"
 
 destination="/Applications/GDAW.app"
 legacy="/Applications/GDAW Test.app"
@@ -161,8 +162,9 @@ if ! install_move "$app" "$destination"; then
     printf 'Installation failed. Staged application: %s\n' "$app" >&2
     exit 1
 fi
-installed=$(/usr/libexec/PlistBuddy -c 'Print :GDAWBuildCommit' "$destination/Contents/Info.plist")
-if [ "$installed" != "$commit" ] || ! /usr/bin/codesign --verify --strict --deep "$destination" || ! /usr/bin/cmp -s "$binary" "$destination/Contents/MacOS/GDAW"; then
+installed=$(/usr/libexec/PlistBuddy -c 'Print :GDAWBuildCommit' "$destination/Contents/Info.plist" 2>/dev/null || true)
+installed_hash="$(/usr/bin/shasum -a 256 "$destination/Contents/MacOS/GDAW" | /usr/bin/awk '{print $1}' || true)"
+if [ "$installed" != "$commit" ] || [ "$installed_hash" != "$staged_hash" ] || ! /usr/bin/codesign --verify --strict --deep "$destination"; then
     install_move "$destination" "$stage/Failed GDAW.app"
     if [ -n "$backup" ]; then install_move "$backup" "$destination"; fi
     printf 'Installed application verification failed. Previous installation preserved.\n' >&2
