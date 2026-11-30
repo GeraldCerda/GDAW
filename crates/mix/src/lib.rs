@@ -834,6 +834,7 @@ impl MixEngine {
             self.path_latency.resize(s.tracks.len(), 0);
             self.synced = key;
         }
+        self.preparation_required = false;
     }
 
     /// Render `frames` (≤ max_block) samples starting at `pos` into `out` (≥ 2 channels).
@@ -1675,7 +1676,9 @@ pub fn structure_fingerprint(s: &Session) -> usize {
         b.format.hash(&mut h);
     }
     s.main_format().hash(&mut h);
-    for (parameter, value) in &s.edit.values { parameter.hash(&mut h); value.to_bits().hash(&mut h); }
+    for (parameter, value) in &s.edit.values {
+        if parameter.starts_with("clip_fx.") { parameter.hash(&mut h); value.to_bits().hash(&mut h); }
+    }
     h.finish() as usize
 }
 
