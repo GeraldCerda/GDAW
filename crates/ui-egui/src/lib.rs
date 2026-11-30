@@ -2117,6 +2117,7 @@ mod tests {
         use serde_json::json;
         let engine = soundcraft_engine::Engine::default();
         let player = soundcraft_playback::Player::silent_hardware(engine.session_arc());
+        player.attach_session(engine.session_arc());
         let mut app = super::SoundApp::new(engine, Some(player), super::Services::default());
         app.engine.execute("edit.select", &json!({"start": 0, "end": 48000})).unwrap();
         app.engine.execute("options.loop_playback", &json!({"value": true})).unwrap();
