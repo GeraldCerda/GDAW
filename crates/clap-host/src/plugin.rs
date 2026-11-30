@@ -332,6 +332,10 @@ struct ClapEditor {
 }
 
 impl PluginEditor for ClapEditor {
+    fn parameter_text(&self, id: &str, value: f32) -> Option<String> {
+        let index = self.info.params.iter().position(|parameter| parameter.id == id)?;
+        self.link.parameter_text(*self.ids.get(index)?, f64::from(value))
+    }
     fn take_gestures(&mut self) -> Vec<(String, bool)> {
         let mut gestures = Vec::new();
         for _ in 0..256 {
