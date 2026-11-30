@@ -502,7 +502,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                                 *path = std::path::Path::new(&selected).join(filename).to_string_lossy().into_owned();
                             }
                         });
-                        ui.small("Audio media is saved beside the session. Ordinary Save updates the same session; Save As creates another version.");
+                        ui.small("Ordinary Save updates the same project. Save As creates another version.");
+                        ui.small(if matches!(extension.to_ascii_lowercase().as_str(), "gdawz" | "scraftz") { "Audio is included in the portable project archive." } else { "Audio media is stored in the project’s Audio Files folder." });
                     }
                     if cmd == "session.open" && !app.ui.recent_sessions.is_empty() {
                         ui.label("Recent sessions");
@@ -510,7 +511,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                             for recent in &app.ui.recent_sessions {
                                 let available = std::path::Path::new(recent).is_file();
                                 let name = std::path::Path::new(recent).file_stem().unwrap_or_default().to_string_lossy();
-                                if ui.add_enabled(available, egui::Button::new(name.as_ref())).on_hover_text(recent).clicked() {
+                                if ui.add_enabled(available, egui::Button::new(name.as_ref())).on_hover_text(recent.as_str()).clicked() {
                                     action = Some((cmd.clone(), json!({"path": recent})));
                                 }
                             }
@@ -548,7 +549,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                     let label = if replaces { "Replace" } else if saving_path(cmd) { "Save" } else if cmd == "session.open" { "Open" } else { "OK" };
                     let name_valid = !session_save || app.dialogs.save_name.as_ref().is_none_or(|(previous, name)| previous.as_str() != path.as_str() || !name.trim().is_empty());
                     let valid = !path.trim().is_empty() && name_valid;
-                    if buttons(ui, label, enter && valid && !replaces) && valid {
+                    if buttons_enabled(ui, label, enter && !replaces, valid) {
                         let mut v = json!({});
                         v[key.as_str()] = json!(path);
                         if replaces {
@@ -742,13 +743,17 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
 
 /// Cancel/OK row; returns true when OK was pressed (or Enter).
 fn buttons(ui: &mut egui::Ui, ok: &str, enter: bool) -> bool {
-    let mut pressed = enter;
+    buttons_enabled(ui, ok, enter, true)
+}
+
+fn buttons_enabled(ui: &mut egui::Ui, ok: &str, enter: bool, enabled: bool) -> bool {
+    let mut pressed = enter && enabled;
     ui.separator();
     ui.horizontal(|ui| {
         if ui.button("Cancel").clicked() {
             ui.ctx().memory_mut(|m| m.data.insert_temp(egui::Id::new("dlg_cancel"), true));
         }
-        if ui.add(egui::Button::new(egui::RichText::new(ok).strong()).fill(Tokens::current().accent)).clicked() {
+        if ui.add_enabled(enabled, egui::Button::new(egui::RichText::new(ok).strong()).fill(Tokens::current().accent)).clicked() {
             pressed = true;
         }
     });
