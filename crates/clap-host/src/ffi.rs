@@ -806,6 +806,18 @@ impl GuiLink {
         &self.host
     }
 
+    pub fn parameter_text(&self, id: u32, value: f64) -> Option<String> {
+        if !on_main_thread() || !value.is_finite() { return None; }
+        let g = self.inner.try_lock().ok()?;
+        if !g.alive { return None; }
+        let plugin = unsafe { g.plugin.as_ref() }?;
+        let extension = plugin.get_extension?;
+        let params = unsafe { extension(g.plugin, CLAP_EXT_PARAMS.as_ptr()).cast::<clap_plugin_params>().as_ref() }?;
+        let convert = params.value_to_text?;
+        let mut buffer = [0 as c_char; 128];
+        unsafe { convert(g.plugin, id, value, buffer.as_mut_ptr(), buffer.len() as u32) }.then(|| read_name(&buffer)).filter(|text| !text.is_empty())
+    }
+
     fn vt(g: &GuiInner) -> Option<clap_plugin_gui> {
         // SAFETY: `gui` is null or the plugin's static extension vtable, valid while `alive`.
         (g.alive).then(|| unsafe { g.gui.as_ref() }.copied()).flatten()
