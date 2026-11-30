@@ -292,6 +292,10 @@ struct AuEditor {
 }
 
 impl soundcraft_dsp::PluginEditor for AuEditor {
+    fn parameter_text(&self, id: &str, value: f32) -> Option<String> {
+        let index = self.info.params.iter().position(|parameter| parameter.id == id)?;
+        self.link.parameter_text(*self.ids.get(index)?, value)
+    }
     fn open(&mut self) -> Result<(), String> { self.link.open_editor(self.info.name)?; self.link.listen_gestures(&self.ids); Ok(()) }
     fn take_gestures(&mut self) -> Vec<(String, bool)> { self.link.take_gestures(&self.ids).into_iter().map(|(id, begin)| (id.to_string(), begin)).collect() }
     fn close(&mut self) { self.link.close_editor(); }
