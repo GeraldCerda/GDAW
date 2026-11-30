@@ -300,6 +300,17 @@ fn shift_tab_extends_the_selection_and_tab_to_transient_stops_on_hits() {
 }
 
 #[test]
+fn f9_selects_scrubber_without_recording() {
+    for (os, _) in OSES {
+        let (ctx, mut app) = rig(os);
+        let before = app.engine.transport_requests.len();
+        press(&ctx, &mut app, Key::F9, Modifiers::NONE);
+        assert_eq!(app.engine.session().edit.tool, soundcraft_model::Tool::Scrubber);
+        assert_eq!(app.engine.transport_requests.len(), before);
+    }
+}
+
+#[test]
 fn command_l_locks_clips_instead_of_toggling_the_loop() {
     let (ctx, mut app) = rig(OperatingSystem::Mac);
     let id = app.engine.session().track_by_name("Kick").unwrap().clips()[0].id;
