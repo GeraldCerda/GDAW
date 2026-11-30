@@ -273,6 +273,22 @@ pub enum Gesture {
     ZoomBox { start: f32 },
 }
 
+#[cfg(target_os = "macos")]
+struct AudioOpen {
+    result: std::sync::mpsc::Receiver<Player>,
+    config: soundcraft_playback::AudioConfig,
+    started: std::time::Instant,
+    timed_out: bool,
+}
+
+#[cfg(target_os = "macos")]
+struct InputOpen {
+    result: std::sync::mpsc::Receiver<Result<soundcraft_playback::record::Recorder, String>>,
+    config: soundcraft_playback::AudioConfig,
+    started: std::time::Instant,
+    timed_out: bool,
+}
+
 pub struct SoundApp {
     pub(crate) keypad: keypad::KeypadState,
     pub engine: Engine,
@@ -283,6 +299,12 @@ pub struct SoundApp {
     /// When the recent sessions were last checked for existence, which list, and the result.
     recent_checked: Option<(f64, Vec<String>, Vec<bool>)>,
     pub player: Option<Player>,
+    #[cfg(target_os = "macos")]
+    audio_open: Option<AudioOpen>,
+    #[cfg(target_os = "macos")]
+    input_open: Option<InputOpen>,
+    #[cfg(target_os = "macos")]
+    audio_open_error: Option<String>,
     /// Input capture, opened on first record.
     pub recorder: Option<soundcraft_playback::record::Recorder>,
     record_start: Samples,
@@ -389,6 +411,12 @@ impl SoundApp {
             recent_checked: None,
             engine,
             player,
+            #[cfg(target_os = "macos")]
+            audio_open: None,
+            #[cfg(target_os = "macos")]
+            input_open: None,
+            #[cfg(target_os = "macos")]
+            audio_open_error: None,
             recorder: None,
             record_start: 0,
             punch: None,
@@ -585,6 +613,11 @@ impl SoundApp {
     }
 
     fn start_play(&mut self, from: Samples, end: Option<Samples>, looped: Option<Range>) {
+        #[cfg(target_os = "macos")]
+        if self.player.is_none() && (self.audio_open.is_some() || self.audio_open_error.is_some()) {
+            self.ui.status = "Cannot play: audio output is unavailable. Reconnect in Setup > Playback Engine.".into();
+            return;
+        }
         if let Some(p) = &self.player {
             p.update_session(self.engine.session_arc());
             p.play(from, end, looped);
@@ -906,6 +939,110 @@ impl SoundApp {
     /// transport position, and keeps it as `ui.audio`. Plugin instances and their editors are
     /// recreated with the new player. Refused while recording, which would lose the take; `ui.audio`
     /// then stays the configuration of the open device.
+    #[cfg(target_os = "macos")]
+    pub fn apply_audio_config(&mut self, cfg: soundcraft_playback::AudioConfig) -> Result<(), String> {
+        if self.engine.transport.recording {
+            return Err("stop recording before changing the audio device".into());
+        }
+        if self.audio_open.is_some() || self.input_open.is_some() {
+            return Err("Core Audio is still processing the previous request. The workspace remains available; restart GDAW after recovering the audio service if it does not respond.".into());
+        }
+        self.stop_play();
+        self.capture_plugin_states();
+        if let Some(p) = &self.player { p.close_editors(); }
+        self.player = None;
+        self.recorder = None;
+        self.recorder_failed = false;
+        self.input_error = None;
+        self.input_meters.clear();
+        self.input_meter_routes.clear();
+        let session = std::sync::Arc::new(soundcraft_model::Session::new("Audio initialization", self.engine.session().sample_rate));
+        let worker_cfg = cfg.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new().name("gdaw-audio-open".into()).spawn(move || {
+            let player = Player::open_hardware(session, &worker_cfg);
+            let _ = tx.send(player);
+        }).map_err(|e| format!("Cannot start audio worker: {e}"))?;
+        self.audio_open = Some(AudioOpen { result: rx, config: cfg, started: std::time::Instant::now(), timed_out: false });
+        self.audio_open_error = None;
+        self.ui.status = "Connecting to Core Audio in the background".into();
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll_audio_open(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        if let Some(open) = &mut self.audio_open {
+            match open.result.try_recv() {
+                Ok(player) => {
+                    let config = open.config.clone();
+                    self.audio_open = None;
+                    if player.silent {
+                        self.audio_open_error = Some("Core Audio returned no usable output device".into());
+                        self.ui.status = "Audio unavailable. Use Setup > Playback Engine to reconnect.".into();
+                    } else {
+                        let at = self.position();
+                        self.sim = None;
+                        self.engine.transport.playing = false;
+                        player.attach_session(self.engine.session_arc());
+                        player.locate(at);
+                        self.ui.audio = config;
+                        self.audio_open_error = None;
+                        self.ui.status = format!("Connected to {}", player.device_name);
+                        self.player = Some(player);
+                    }
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.audio_open = None;
+                    self.audio_open_error = Some("Audio initialization worker stopped".into());
+                    self.ui.status = "Audio initialization failed. Reconnect in Playback Engine.".into();
+                }
+                Err(TryRecvError::Empty) => {
+                    if !open.timed_out && open.started.elapsed() >= std::time::Duration::from_secs(5) {
+                        open.timed_out = true;
+                        self.audio_open_error = Some("Core Audio did not respond within 5 seconds".into());
+                        self.ui.status = "Core Audio not responding. Editing and saving remain available.".into();
+                    }
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(open) = &mut self.input_open {
+            match open.result.try_recv() {
+                Ok(result) => {
+                    let config = open.config.clone();
+                    self.input_open = None;
+                    if config == self.ui.audio && self.audio_open.is_none() && self.player.is_some() {
+                        match result {
+                            Ok(recorder) => {
+                                if let Some(player) = &self.player { player.set_input(std::sync::Arc::clone(&recorder.monitor)); }
+                                self.recorder = Some(recorder);
+                                self.input_error = None;
+                            }
+                            Err(error) => {
+                                self.recorder_failed = true;
+                                self.input_error = Some(error);
+                            }
+                        }
+                    }
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.input_open = None;
+                    self.recorder_failed = true;
+                    self.input_error = Some("Input initialization worker stopped".into());
+                }
+                Err(TryRecvError::Empty) => {
+                    if !open.timed_out && open.started.elapsed() >= std::time::Duration::from_secs(5) {
+                        open.timed_out = true;
+                        self.input_error = Some("Core Audio input did not respond within 5 seconds".into());
+                    }
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn apply_audio_config(&mut self, cfg: soundcraft_playback::AudioConfig) -> Result<(), String> {
         if self.engine.transport.recording {
             return Err("stop recording before changing the audio device".into());
@@ -965,6 +1102,11 @@ impl SoundApp {
     }
 
     pub fn output_status(&self) -> String {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(error) = &self.audio_open_error { return format!("Output unavailable: {error}"); }
+            if self.audio_open.is_some() { return "Connecting to Core Audio…".into(); }
+        }
         self.player.as_ref().map_or_else(|| "Audio devices disabled".into(), |player| {
             if player.silent {
                 "Output unavailable: silent clock".into()
@@ -974,6 +1116,21 @@ impl SoundApp {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    fn ensure_input(&mut self) {
+        if self.recorder.is_some() || self.recorder_failed || self.player.as_ref().is_none_or(|p| p.silent) || self.audio_open.is_some() || self.input_open.is_some() { return; }
+        let config = self.ui.audio.clone();
+        let worker_config = config.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        match std::thread::Builder::new().name("gdaw-input-open".into()).spawn(move || {
+            let _ = tx.send(soundcraft_playback::record::Recorder::open_with(&worker_config));
+        }) {
+            Ok(_) => self.input_open = Some(InputOpen { result: rx, config, started: std::time::Instant::now(), timed_out: false }),
+            Err(error) => { self.recorder_failed = true; self.input_error = Some(error.to_string()); }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn ensure_input(&mut self) {
         if self.recorder.is_some() || self.recorder_failed || self.player.is_none() {
             return;
@@ -1057,6 +1214,12 @@ impl SoundApp {
     }
 
     /// Reopen the audio devices, keeping a take in progress.
+    #[cfg(target_os = "macos")]
+    pub fn reconnect_audio(&mut self) {
+        if let Err(error) = self.apply_audio_config(self.ui.audio.clone()) { self.ui.status = error; }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn reconnect_audio(&mut self) {
         if self.is_playing() || self.engine.transport.recording {
             self.stop_play();
@@ -1400,6 +1563,8 @@ impl SoundApp {
         let now = ctx.input(|i| i.time);
         let dt = self.last_frame.replace(now).map_or(1.0 / 60.0, |t| (now - t) as f32).clamp(0.0, 0.25);
         self.frame_ms = self.frame_ms * 0.9 + dt * 1000.0 * 0.1;
+        #[cfg(target_os = "macos")]
+        self.poll_audio_open(ctx);
         control::drain(self, ctx);
         self.note_recent_session();
         self.apply_editor_edits();

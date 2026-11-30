@@ -56,7 +56,12 @@ impl App {
             }
             LaunchPhase::Audio => {
                 if !startup.no_audio {
-                    self.sound.player = Some(soundcraft_playback::Player::with_config(self.sound.engine.session_arc(), &self.sound.ui.audio));
+                    #[cfg(target_os = "macos")]
+                    if let Err(error) = self.sound.apply_audio_config(self.sound.ui.audio.clone()) {
+                        self.sound.ui.status = error;
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    { self.sound.player = Some(soundcraft_playback::Player::with_config(self.sound.engine.session_arc(), &self.sound.ui.audio)); }
                 }
                 self.sound.browser.splash.phase("Loading session", startup.files.front().cloned().unwrap_or_else(|| self.sound.engine.session().name.clone()));
                 startup.phase = LaunchPhase::Files;

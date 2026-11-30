@@ -25,6 +25,8 @@
 pub mod devices;
 pub mod record;
 mod mailbox;
+#[cfg(target_os = "macos")]
+mod mac_stream;
 
 pub use devices::AudioConfig;
 
@@ -770,10 +772,10 @@ pub struct Player {
     watch: Mutex<Option<(u64, std::time::Instant)>>,
     tx: Sender<Cmd>,
     side: Mutex<Side>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_os = "macos"))]
     _stream: Option<cpal::Stream>,
-    #[cfg(target_arch = "wasm32")]
-    _stream: Option<cpal::Stream>,
+    #[cfg(target_os = "macos")]
+    _stream: Option<mac_stream::StreamLease>,
     pub device_name: String,
     pub device_rate: u32,
     /// Output channels the device was opened with (0 for the silent clock).
@@ -793,11 +795,46 @@ impl Player {
     /// Open the output device `cfg` chooses (system, device, rate, buffer size), falling back to the
     /// defaults for whatever is unavailable. Never fails: without a device it runs a silent clock.
     pub fn with_config(session: Arc<Session>, cfg: &AudioConfig) -> Player {
-        let p = Player::open(Arc::clone(&session), cfg);
-        p.side().return_old_sessions(&p.tx);
-        // Hand the initial session's third-party plugins over.
-        p.update_session(session);
+        let p = Player::open_hardware(Arc::clone(&session), cfg);
+        p.attach_session(session);
         p
+    }
+
+    pub fn open_hardware(session: Arc<Session>, cfg: &AudioConfig) -> Player {
+        #[cfg(target_os = "macos")]
+        {
+            let worker_session = Arc::clone(&session);
+            let worker_cfg = cfg.clone();
+            match mac_stream::own_stream(move |owner, lease| Player::open(worker_session, &worker_cfg, owner, lease)) {
+                Ok(player) => player,
+                Err(error) => {
+                    log::warn!("Core Audio worker unavailable: {error}");
+                    Player::silent_hardware(session)
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        { Player::open(session, cfg) }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn silent_hardware(session: Arc<Session>) -> Player {
+        let shared = Arc::new(Shared {
+            position: AtomicI64::new(0), playing: AtomicBool::new(false),
+            transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0),
+            auditioning: AtomicBool::new(false), speed: AtomicU32::new(1000),
+            meters: MeterMailbox::default(), session_pending: AtomicBool::new(false),
+            record_clock: RecordClock::default(),
+        });
+        let (tx, rx) = channel();
+        let (gtx, grx) = channel();
+        let side = Mutex::new(Side::new(session.sample_rate.as_f64() as f32, grx));
+        Player::silent_clock_with(shared, tx, rx, session, side, gtx)
+    }
+
+    pub fn attach_session(&self, session: Arc<Session>) {
+        self.side().return_old_sessions(&self.tx);
+        self.update_session(session);
     }
 
     /// What stopped the audio output, once: a bug in the engine, or the device went away or
@@ -823,7 +860,10 @@ impl Player {
         self.side.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn open(session: Arc<Session>, cfg: &AudioConfig) -> Player {
+    fn open(session: Arc<Session>, cfg: &AudioConfig,
+        #[cfg(target_os = "macos")] owner: &mut Option<cpal::Stream>,
+        #[cfg(target_os = "macos")] lease: mac_stream::StreamLease,
+    ) -> Player {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
             playing: AtomicBool::new(false), transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0), auditioning: AtomicBool::new(false),
@@ -878,7 +918,10 @@ impl Player {
                                 watch: Mutex::new(None),
                                 tx,
                                 side: new_side(grx),
+                                #[cfg(not(target_os = "macos"))]
                                 _stream: Some(stream),
+                                #[cfg(target_os = "macos")]
+                                _stream: { *owner = Some(stream); Some(lease) },
                                 device_name: name,
                                 device_rate: rate,
                                 device_channels: config.channels,

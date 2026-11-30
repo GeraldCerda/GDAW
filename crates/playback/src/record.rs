@@ -149,8 +149,10 @@ pub struct Recorder {
     /// Live input for monitoring (always fed while the input stream runs).
     pub monitor: Arc<InputRing>,
     input_peaks: Arc<Vec<AtomicU32>>,
-    #[cfg(not(target_os = "freebsd"))]
+    #[cfg(not(any(target_os = "freebsd", target_os = "macos")))]
     _stream: Option<cpal::Stream>,
+    #[cfg(target_os = "macos")]
+    _stream: Option<crate::mac_stream::StreamLease>,
     pub device_name: String,
     pub sample_rate: u32,
     pub channels: usize,
@@ -253,6 +255,20 @@ impl Recorder {
     /// drivers usually are) are converted to f32.
     #[cfg(not(target_os = "freebsd"))]
     pub fn open_with(audio: &crate::AudioConfig) -> Result<Recorder, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let config = audio.clone();
+            crate::mac_stream::own_stream(move |owner, lease| Self::open_inner(&config, owner, lease))?
+        }
+        #[cfg(not(target_os = "macos"))]
+        { Self::open_inner(audio) }
+    }
+
+    #[cfg(not(target_os = "freebsd"))]
+    fn open_inner(audio: &crate::AudioConfig,
+        #[cfg(target_os = "macos")] owner: &mut Option<cpal::Stream>,
+        #[cfg(target_os = "macos")] lease: crate::mac_stream::StreamLease,
+    ) -> Result<Recorder, String> {
         use cpal::traits::{DeviceTrait, StreamTrait};
         let host = crate::devices::host(audio);
         let device = crate::devices::device(&host, audio.input.as_deref(), false).ok_or("no audio input device")?;
@@ -298,7 +314,12 @@ impl Recorder {
         };
         stream.play().map_err(|e| e.to_string())?;
         let seen = (0, Instant::now());
-        Ok(Recorder { monitor, input_peaks: peaks, shared, _stream: Some(stream), device_name: name, sample_rate: config.sample_rate.0, channels, writer: None, seen })
+        Ok(Recorder { monitor, input_peaks: peaks, shared,
+            #[cfg(not(target_os = "macos"))]
+            _stream: Some(stream),
+            #[cfg(target_os = "macos")]
+            _stream: { *owner = Some(stream); Some(lease) },
+            device_name: name, sample_rate: config.sample_rate.0, channels, writer: None, seen })
     }
 
     #[cfg(target_os = "freebsd")]

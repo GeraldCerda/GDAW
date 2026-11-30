@@ -412,6 +412,51 @@ fn configurations(app: &mut SoundApp, ctx: &egui::Context) {
 
 /// The audio systems as last enumerated (enumerating probes devices: done when the window opens
 /// and on Refresh, not every frame).
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct AudioDiscovery {
+    systems: Arc<Vec<AudioSystem>>,
+    pending: Option<(std::sync::mpsc::Receiver<Vec<AudioSystem>>, std::time::Instant)>,
+    finished: bool,
+    error: Option<String>,
+}
+
+#[cfg(target_os = "macos")]
+fn discover_audio(refresh: bool) -> (Arc<Vec<AudioSystem>>, String, bool) {
+    use std::sync::{Mutex, OnceLock, mpsc};
+    static STATE: OnceLock<Mutex<AudioDiscovery>> = OnceLock::new();
+    let mut state = STATE.get_or_init(|| Mutex::new(AudioDiscovery::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((rx, started)) = &state.pending {
+        match rx.try_recv() {
+            Ok(systems) => { state.systems = Arc::new(systems); state.pending = None; state.finished = true; state.error = None; }
+            Err(mpsc::TryRecvError::Disconnected) => { state.pending = None; state.finished = true; state.error = Some("Audio discovery worker stopped".into()); }
+            Err(mpsc::TryRecvError::Empty) => {
+                if started.elapsed() >= std::time::Duration::from_secs(5) {
+                    state.error = Some("Core Audio is not responding. Cached devices may be outdated.".into());
+                }
+            }
+        }
+    }
+    if state.pending.is_none() && (refresh || !state.finished) {
+        let (tx, rx) = mpsc::channel();
+        match std::thread::Builder::new().name("gdaw-device-discovery".into()).spawn(move || { let _ = tx.send(soundcraft_playback::devices::audio_systems()); }) {
+            Ok(_) => { state.pending = Some((rx, std::time::Instant::now())); state.error = None; }
+            Err(e) => { state.finished = true; state.error = Some(e.to_string()); }
+        }
+    }
+    let pending = state.pending.is_some();
+    let status = state.error.clone().unwrap_or_else(|| if pending { "Discovering audio devices…".into() } else { String::new() });
+    (Arc::clone(&state.systems), status, pending)
+}
+
+#[cfg(target_os = "macos")]
+fn audio_systems(ctx: &egui::Context, refresh: bool) -> Arc<Vec<AudioSystem>> {
+    let (systems, _, pending) = discover_audio(refresh);
+    if pending { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
+    systems
+}
+
+#[cfg(not(target_os = "macos"))]
 fn audio_systems(ctx: &egui::Context, refresh: bool) -> Arc<Vec<AudioSystem>> {
     let id = egui::Id::new("audio_systems");
     if !refresh && let Some(s) = ctx.data(|d| d.get_temp::<Arc<Vec<AudioSystem>>>(id)) {
@@ -470,6 +515,12 @@ pub fn playback_engine(app: &mut SoundApp, ctx: &egui::Context) {
     let systems = audio_systems(ctx, false);
     win(ctx, &mut open, "Playback Engine", vec2(460.0, 360.0), |ui| {
         let t = Tokens::current();
+        #[cfg(target_os = "macos")]
+        {
+            let (_, status, _) = discover_audio(false);
+            if !status.is_empty() { ui.label(status); }
+            ui.label(app.output_status());
+        }
         egui::Grid::new("pe").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
             ui.label("Audio system");
             let def = systems.iter().find(|s| s.is_default).map_or("none".to_string(), |s| s.name.clone());
@@ -599,7 +650,15 @@ pub fn audio_device_command(app: &mut SoundApp, p: &serde_json::Value) -> Result
     let input = app.recorder.as_ref().map(|recorder| json!({"name": recorder.device_name, "sample_rate": recorder.sample_rate, "channels": recorder.channels}));
     let mut out = json!({"config": app.ui.audio, "device": device, "input_device": input, "input_status": app.input_status(), "output_status": app.output_status()});
     if p.get("list").and_then(Value::as_bool).unwrap_or(false) {
-        out["systems"] = json!(soundcraft_playback::devices::audio_systems());
+        #[cfg(target_os = "macos")]
+        {
+            let (systems, status, pending) = discover_audio(false);
+            out["systems"] = json!(&*systems);
+            out["discovery_pending"] = json!(pending);
+            out["discovery_status"] = json!(status);
+        }
+        #[cfg(not(target_os = "macos"))]
+        { out["systems"] = json!(soundcraft_playback::devices::audio_systems()); }
     }
     Ok(out)
 }
