@@ -167,6 +167,7 @@ pub fn ask_to_save(app: &mut SoundApp, id: &str, params: &Value) -> bool {
     {
         return false;
     }
+    if id == "app.quit" && (matches!(&app.dialogs.open, Some(Dialog::SaveChanges { .. })) || app.dialogs.after_save.is_some()) { return true; }
     if app.engine.transport.recording {
         app.stop_play();
     }
@@ -184,7 +185,7 @@ pub fn run_or_ask(app: &mut SoundApp, id: &str, params: Value) -> Result<Value, 
     if ask_to_save(app, id, &params) {
         return Ok(Value::Null);
     }
-    app.run(id, params)
+    app.run_confirmed(id, params)
 }
 
 /// A path prompt for any command whose parameters start with a required `path` or `dir` (plus
@@ -274,7 +275,8 @@ fn suggested_session_path(e: &Engine, home: &str, command: &str) -> String {
     for index in 1..=10_000 {
         let stem = if index == 1 { initial.clone() } else if !copy && current.is_some() { format!("{base} v{}", next.saturating_add(index - 1)) } else { format!("{initial} {index}") };
         let path = if current.is_none() || copy { project_root.join(&stem).join(format!("{stem}.gdaw")) } else { project_root.join(format!("{stem}.gdaw")) };
-        if !path.exists() { return path.to_string_lossy().into_owned(); }
+        let unused = !path.exists() && (!(current.is_none() || copy) || path.parent().is_none_or(|parent| !parent.exists()));
+        if unused { return path.to_string_lossy().into_owned(); }
     }
     project_root.join(format!("{initial} {}.gdaw", std::process::id())).to_string_lossy().into_owned()
 }
@@ -474,7 +476,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                     let session_save = matches!(cmd.as_str(), "session.save_as" | "session.save_copy") && !cfg!(target_arch = "wasm32");
                     if session_save {
                         let current = std::path::PathBuf::from(path.as_str());
-                        let mut name = app.dialogs.save_name.as_ref().filter(|(previous, _)| previous == path).map(|(_, name)| name.clone()).unwrap_or_else(|| current.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+                        let mut name = app.dialogs.save_name.as_ref().filter(|(previous, _)| previous.as_str() == path.as_str()).map(|(_, name)| name.clone()).unwrap_or_else(|| current.file_stem().unwrap_or_default().to_string_lossy().into_owned());
                         let mut folder = current.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
                         let extension = current.extension().and_then(|x| x.to_str()).unwrap_or("gdaw");
                         ui.label(if cmd == "session.save_copy" { "Create an independent session copy. Your current session stays open." } else { "Name your session and choose where its project files will live." });
@@ -544,7 +546,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         ui.label(format!("“{}” already exists. Do you want to replace it?", file.file_name().unwrap_or_default().to_string_lossy()));
                     }
                     let label = if replaces { "Replace" } else if saving_path(cmd) { "Save" } else if cmd == "session.open" { "Open" } else { "OK" };
-                    let name_valid = !session_save || app.dialogs.save_name.as_ref().is_none_or(|(previous, name)| previous != path || !name.trim().is_empty());
+                    let name_valid = !session_save || app.dialogs.save_name.as_ref().is_none_or(|(previous, name)| previous.as_str() != path.as_str() || !name.trim().is_empty());
                     let valid = !path.trim().is_empty() && name_valid;
                     if buttons(ui, label, enter && valid && !replaces) && valid {
                         let mut v = json!({});
@@ -671,7 +673,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                             action = Some(then.clone());
                         }
                     } else {
-                        ui.label(format!("Save changes to “{name}” before closing?"));
+                        let verb = if then.0 == "app.quit" { "quitting GDAW" } else { "closing the session" };
+                        ui.label(format!("Save changes to “{name}” before {verb}?"));
+                        ui.small("Unsaved changes will be lost if you choose Don’t Save.");
                         ui.separator();
                         ui.horizontal(|ui| {
                             if ui.button("Don't Save").clicked() {
@@ -711,7 +715,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     let mut succeeded = false;
     if let Some((cmd, params)) = action {
         keep = false;
-        match app.run(&cmd, params) {
+        match app.run_confirmed(&cmd, params) {
             Ok(v) if cmd == "file.export_clips" => {
                 app.ui.status = format!("Exported {} clip(s) to {}", v["written"], v["dir"].as_str().unwrap_or_default());
             }
@@ -727,7 +731,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     if saving && succeeded
         && let Some((then, params)) = app.dialogs.after_save.take()
         && !app.engine.is_dirty()
-        && let Err(e) = app.run(&then, params)
+        && let Err(e) = app.run_confirmed(&then, params)
     {
         app.ui.status = e;
     }
@@ -822,6 +826,21 @@ fn audiosuite_window(app: &mut SoundApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quit_with_unsaved_changes_waits_for_confirmation() {
+        let mut app = SoundApp::new(Engine::default(), None, crate::Services::default());
+        app.run("track.new", json!({"name": "Unsaved edit"})).unwrap();
+        assert!(app.engine.is_dirty());
+        app.run("app.quit", json!({})).unwrap();
+        assert!(!app.quit_requested);
+        assert!(matches!(&app.dialogs.open, Some(Dialog::SaveChanges { then }) if then.0 == "app.quit"));
+        assert!(ask_to_save(&mut app, "app.quit", &json!({})));
+        assert!(!app.quit_requested);
+        app.dialogs.open = None;
+        app.run_confirmed("app.quit", json!({})).unwrap();
+        assert!(app.quit_requested);
+    }
 
     #[test]
     fn session_paths_offer_versions_and_independent_copies() {
