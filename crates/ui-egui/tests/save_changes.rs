@@ -67,6 +67,36 @@ fn closing_a_modified_session_asks_first() {
 }
 
 #[test]
+fn quitting_an_unsaved_session_can_cancel_or_save_before_quitting() {
+    let dir = std::env::temp_dir().join(format!("gdaw-quit-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("Song.gdaw").to_string_lossy().into_owned();
+    let mut h = harness();
+    mute_kick(&mut h);
+    h.state_mut().run("app.quit", json!({})).unwrap();
+    steps(&mut h);
+    click(&mut h, "Cancel");
+    assert!(!h.state().quit_requested);
+    assert!(h.state().engine.is_dirty());
+    h.state_mut().run("app.quit", json!({})).unwrap();
+    steps(&mut h);
+    click(&mut h, "Save");
+    match &mut h.state_mut().dialogs.open {
+        Some(Dialog::PathPrompt { cmd, path: target, .. }) if cmd == "session.save_as" => target.clone_from(&path),
+        other => panic!("expected Save As, got {other:?}"),
+    }
+    steps(&mut h);
+    assert!(!h.state().quit_requested);
+    click(&mut h, "Save");
+    assert!(h.state().quit_requested);
+    assert!(!h.state().engine.is_dirty());
+    let mut reopened = soundcraft_engine::Engine::default();
+    reopened.execute("session.open", &json!({"path": path})).unwrap();
+    assert!(reopened.session().track_by_name("Kick").unwrap().mixer.mute);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn save_in_the_question_saves_before_closing() {
     let dir = std::env::temp_dir().join(format!("soundcraft-save-changes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -81,7 +111,7 @@ fn save_in_the_question_saves_before_closing() {
         other => panic!("expected Save As, got {other:?}"),
     }
     steps(&mut h);
-    click(&mut h, "OK");
+    click(&mut h, "Save");
     assert!(h.state().engine.session().tracks.is_empty());
 
     h.state_mut().run("session.open", json!({"path": path})).unwrap();
