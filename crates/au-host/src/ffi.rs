@@ -41,6 +41,7 @@ const PROP_STREAM_FORMAT: u32 = 8;
 const PROP_LATENCY: u32 = 12;
 const PROP_MAX_FRAMES: u32 = 14;
 const PROP_PARAMETER_VALUE_STRINGS: u32 = 16;
+const PROP_PARAMETER_STRING_FROM_VALUE: u32 = 33;
 const PROP_TAIL_TIME: u32 = 20;
 const PROP_SET_RENDER_CALLBACK: u32 = 23;
 const PROP_HOST_CALLBACKS: u32 = 27;
@@ -1126,6 +1127,24 @@ impl StateLink {
     pub fn editor_open(&self) -> bool {
         if objc2::MainThreadMarker::new().is_none() { return false; }
         self.lock().1.as_ref().is_some_and(|editor| unsafe { editor.window.as_ref() }.is_some_and(|window| window.isVisible()))
+    }
+
+    pub fn parameter_text(&self, id: u32, value: f32) -> Option<String> {
+        if !value.is_finite() || objc2::MainThreadMarker::new().is_none() { return None; }
+        let link = self.0.try_lock().ok()?;
+        let unit = link.0?;
+        #[repr(C)]
+        struct ValueString {
+            parameter: u32,
+            value: *const f32,
+            string: CFTypeRef,
+        }
+        let mut request = ValueString { parameter: id, value: &value, string: ptr::null() };
+        let mut size = std::mem::size_of::<ValueString>() as u32;
+        let status = unsafe { AudioUnitGetProperty(unit, PROP_PARAMETER_STRING_FROM_VALUE, SCOPE_GLOBAL, 0, (&mut request as *mut ValueString).cast(), &mut size) };
+        let result = if status == 0 && !request.string.is_null() { Some(cf_string(request.string)) } else { None };
+        release(request.string);
+        result.filter(|text| !text.is_empty())
     }
 
     pub fn parameter_values(&self, ids: &[u32]) -> Vec<Option<f32>> {
