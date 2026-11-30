@@ -81,7 +81,7 @@ fn controls(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, visual
                 let mut value = parameter_info.to_normalized(original);
                 ui.small(parameter_info.name);
                 let response = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false));
-                ui.small(parameter_info.format(parameter_info.from_normalized(value)));
+                ui.small(crate::panels::formatted_plugin_parameter(app, ui, track, slot, &insert.plugin, parameter_info, parameter_info.from_normalized(value)));
                 if response.changed() { parameter(app, track, slot, parameter_info, parameter_info.from_normalized(value)); }
             }
         }
