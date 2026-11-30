@@ -560,6 +560,14 @@ impl SoundApp {
                         self.ensure_input();
                     }
                 }
+                if matches!(id, "session.save" | "session.save_as" | "session.save_copy") {
+                    let path = v["path"].as_str().unwrap_or_default();
+                    self.ui.status = format!("{}: {path}", if id == "session.save_copy" { "Session copy saved" } else { "Session saved" });
+                }
+                if id == "session.open" {
+                    let missing = v["missing"].as_array().map_or(0, Vec::len);
+                    self.ui.status = if missing == 0 { format!("Opened {}", self.engine.session().name) } else { format!("Opened {} — {missing} media file(s) missing. Check media paths before saving.", self.engine.session().name) };
+                }
                 if replacing || (id.starts_with("session.save") && !self.engine.is_dirty()) {
                     self.release_autosave(false);
                 }
@@ -904,6 +912,11 @@ impl SoundApp {
     pub fn recover(&mut self, left: &soundcraft_engine::autosave::Leftover) {
         if self.engine.transport.recording {
             self.ui.status = "Stop recording before recovering other work.".into();
+            return;
+        }
+        self.capture_plugin_states();
+        if self.engine.is_dirty() && !self.write_autosave() {
+            self.ui.status = "Current session could not be backed up. Save it before recovering another session.".into();
             return;
         }
         self.close_autosave();
