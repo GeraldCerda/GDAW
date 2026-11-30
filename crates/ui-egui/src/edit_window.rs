@@ -515,7 +515,7 @@ fn loop_brace(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect) {
     let label = Rect::from_min_max(pos2(area.min.x + 8.0, row.min.y), pos2(tl.min.x - 8.0, row.max.y));
     ui.painter().text(label.left_center(), Align2::LEFT_CENTER, "Loop", regular(11.0), tokens.text_dim);
     let set = ui.interact(label, ui.id().with("loop_from_selection"), Sense::click());
-    if set.on_hover_text("Click to set the loop brace to your time selection (Cmd+L)").clicked() {
+    if set.on_hover_text("Click to set the loop brace to your time selection").clicked() {
         let _ = app.run("transport.loop", json!({"selection": true}));
     }
     let existing = s.edit.arrangement_loop.filter(|range| range.len() > 0);
@@ -559,17 +559,25 @@ fn loop_brace(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect) {
         if hit.width() <= 0.0 { continue; }
         let id = ui.id().with(("loop_brace", part));
         let response = ui.interact(hit, id, if app.engine.transport.recording { Sense::hover() } else { Sense::click_and_drag() });
-        if response.drag_started() { ui.ctx().data_mut(|data| data.insert_temp(id, range)); }
-        if response.dragged() && let Some(drag_delta) = response.total_drag_delta() {
-            let original = ui.ctx().data(|data| data.get_temp::<Range>(id)).unwrap_or(range);
-            let delta = soundcraft_time::to_samples(f64::from(drag_delta.x) * s.edit.zoom.samples_per_px);
+        if response.drag_started() {
+            let origin = ui.input(|i| i.pointer.press_origin()).or_else(|| response.interact_pointer_pos());
+            if let Some(origin) = origin { ui.ctx().data_mut(|data| data.insert_temp(id, (range, origin.x))); }
+        }
+        if (response.dragged() || response.drag_stopped())
+            && let Some(pointer) = response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos())
+            && let Some((original, origin_x)) = ui.ctx().data(|data| data.get_temp::<(Range, f32)>(id))
+        {
+            let delta = soundcraft_time::to_samples(f64::from(pointer.x - origin_x) * s.edit.zoom.samples_per_px);
             let (start, end) = match part {
                 "left" => (snap(&s, original.start.saturating_add(delta).max(0)).min(original.end - 1), original.end),
                 "right" => (original.start, snap(&s, original.end.saturating_add(delta)).max(original.start.saturating_add(1))),
                 _ => { let start = snap(&s, original.start.saturating_add(delta).max(0)); (start, start.saturating_add(original.len())) },
             };
-            let _ = app.run("transport.loop", json!({"start": start, "end": end, "enabled": s.edit.loop_playback}));
+            if (start, end) != (range.start, range.end) {
+                let _ = app.run("transport.loop", json!({"start": start, "end": end, "enabled": s.edit.loop_playback}));
+            }
         }
+        if response.drag_stopped() { ui.ctx().data_mut(|data| { data.remove_temp::<(Range, f32)>(id); }); }
         response.on_hover_text(if app.engine.transport.recording { "Finish recording before changing the loop brace" } else if part == "body" { "Drag to move the loop" } else { "Drag to resize the loop" });
     }
 }
