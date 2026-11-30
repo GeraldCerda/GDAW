@@ -249,6 +249,8 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     views_button(app, ui, rulers_rect);
     column_titles(ui, rulers_rect, &cols);
     // Tracks.
+    app.edit_layout.content_h = app.engine.session().tracks.iter().filter(|t| in_edit_window(app.engine.session(), t)).map(|t| track_height(t) + 1.0).sum();
+    app.edit_layout.scroll_by(0.0, tl.height());
     let mut y = tl.min.y - app.edit_layout.scroll_y;
     app.edit_layout.rows.clear();
     let mut content_h = 0.0;
@@ -263,7 +265,7 @@ fn main_area_content(app: &mut SoundApp, ui: &mut Ui) {
     for (id, r) in app.edit_layout.rows.clone() {
         let row = rect(r);
         if row.max.y >= clip_rect.min.y && row.min.y <= clip_rect.max.y {
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row));
+            let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("track_row", id)).max_rect(row));
             child.set_clip_rect(clip_rect);
             track_row(app, &mut child, TrackId(id), row, tl, &cols);
         }
@@ -2468,7 +2470,7 @@ fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
     let (s, tl) = (app.engine.session_arc(), rect(app.edit_layout.timeline));
     let p = ctx.pointer_latest_pos();
     if !ctx.input(|i| i.pointer.any_down()) {
-        finish_drag(app, &s, tl, p);
+        finish_drag(app, &s, tl, p, ctx.input(|i| i.modifiers.command));
         return;
     }
     let Some(p) = p else { return };
@@ -2560,9 +2562,19 @@ fn drive_drag(app: &mut SoundApp, ctx: &egui::Context) {
     }
 }
 
-fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>) {
+fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>, flip_grid: bool) {
     match app.gesture.take() {
-        Some(Gesture::MoveClips { clips, delta, from_track, to_track, .. }) => drop_clips(app, clips, delta, from_track, to_track),
+        Some(Gesture::MoveClips { clips, delta, from_track, to_track, grab_at }) => {
+            let (delta, target) = if let Some(p) = p {
+                let y = p.y.clamp(tl.min.y, tl.max.y);
+                let gap = |r: &[f32; 4]| (r[1] - y).max(y - r[3]).max(0.0);
+                let target = app.edit_layout.rows.iter().min_by(|a,b| gap(&a.1).total_cmp(&gap(&b.1))).map_or(to_track, |(id,_)| TrackId(*id));
+                let plan = app.docking_context.as_ref().map(|ctx| drag_plan(ctx, s, app.engine.revision, &clips, (from_track, target), grab_at));
+                let raw = sample_at(s, tl, p.x).max(0).saturating_sub(grab_at);
+                (plan.map_or(delta, |plan| move_delta(&plan, s, from_track, raw, flip_grid)), target)
+            } else { (delta, to_track) };
+            drop_clips(app, clips, delta, from_track, target);
+        },
         Some(Gesture::Fade { clip, fade_in, to, .. }) => {
             let to = p.map_or(to, |p| sample_at(s, tl, p.x).max(0));
             if let Some(fade) = s.find_clip(clip).and_then(|(_, c)| fade_drag_preview(c, fade_in, to)) {
@@ -2584,8 +2596,8 @@ fn finish_drag(app: &mut SoundApp, s: &Session, tl: Rect, p: Option<Pos2>) {
                 }
             }
         }
-        Some(Gesture::TrimStart { clip, to, .. }) => trim_clip(app, clip, to, true),
-        Some(Gesture::TrimEnd { clip, to, .. }) => trim_clip(app, clip, to, false),
+        Some(Gesture::TrimStart { clip, to, .. }) => trim_clip(app, clip, p.map_or(to, |p| drag_snap(s, sample_at(s, tl, p.x).max(0), flip_grid)), true),
+        Some(Gesture::TrimEnd { clip, to, .. }) => trim_clip(app, clip, p.map_or(to, |p| drag_snap(s, sample_at(s, tl, p.x).max(0), flip_grid)), false),
         Some(Gesture::MidiClip { track, from, to }) => new_midi_clip(app, s, track, from, to),
         Some(Gesture::Pencil { track, points }) => {
             if let Some(param) = s.track(track).and_then(|t| AutoParam::parse(&t.view)) {
@@ -2971,8 +2983,12 @@ mod tests {
     }
 
     fn harness_with(engine: soundcraft_engine::Engine) -> Harness<'static, SoundApp> {
+        harness_with_height(engine, 900.0)
+    }
+
+    fn harness_with_height(engine: soundcraft_engine::Engine, height: f32) -> Harness<'static, SoundApp> {
         let app = SoundApp::new(engine, None, crate::Services::default());
-        let builder = Harness::builder().with_size(vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0);
+        let builder = Harness::builder().with_size(vec2(1400.0, height)).with_step_dt(1.0 / 60.0);
         let builder = if std::env::var_os("SOUNDCRAFT_FADE_SHOTS").is_some() { builder.wgpu() } else { builder };
         let mut h = builder.build_ui_state(
             |ui, app: &mut SoundApp| {
@@ -3038,7 +3054,7 @@ mod tests {
         let mut engine = soundcraft_engine::demo::demo_engine();
         engine.execute("edit.tool", &json!({"tool": "smart"})).unwrap();
         engine.execute("edit.mode", &json!({"mode": "slip"})).unwrap();
-        harness_with(engine)
+        harness_with_height(engine, 1300.0)
     }
 
     fn row(h: &Harness<SoundApp>, i: usize) -> Rect {
@@ -3064,6 +3080,7 @@ mod tests {
             .rows
             .iter()
             .filter_map(|(id, r)| s.track(TrackId(*id)).map(|t| (t, r)))
+            .filter(|(t, r)| { let lane = lane_rect(t, rect(**r), tl); lane.min.y >= tl.min.y && lane.max.y <= tl.max.y })
             .find_map(|(t, r)| {
                 let c = t.clips().iter().find(|c| ok(x_of(s, tl, c.start), x_of(s, tl, c.end())))?;
                 Some((c.clone(), lane_rect(t, rect(*r), tl)))
@@ -3255,11 +3272,14 @@ mod tests {
 
     #[test]
     fn shift_and_cmd_click_on_track_names_extend_the_selection() {
-        let mut h = harness(5);
+        let mut engine = soundcraft_engine::Engine::default();
+        engine.execute("track.new", &json!({"count": 5})).unwrap();
+        let mut h = harness_with_height(engine, 1300.0);
         let ids = row_ids(&h);
         let (none, shift, cmd) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT, egui::Modifiers::COMMAND);
         for (i, mods, want) in [(1, none, vec![1]), (3, shift, vec![1, 2, 3]), (2, cmd, vec![1, 3]), (0, cmd, vec![0, 1, 3]), (4, none, vec![4])] {
             let at = row(&h, i).min + vec2(60.0, 10.0);
+            assert!(at.y >= timeline(&h).min.y && at.y <= timeline(&h).max.y, "track header must be visible");
             click_with(&mut h, at, mods);
             let want: Vec<TrackId> = want.into_iter().map(|k| ids[k]).collect();
             assert_eq!(h.state().engine.session().edit.selected_tracks, want, "row {i} clicked with {mods:?}");

@@ -197,6 +197,25 @@ fn cut_time(e: &mut Engine, p: &Value) -> Result<Value> {
 
 fn midi_op(e: &mut Engine, p: &Value, f: impl Fn(&mut [soundcraft_midi::Note])) -> Result<Value> {
     let ids = clip_ids_param(e, p);
+    if let Some(indices) = p.get("indices") {
+        let id = if ids.len() == 1 { ids[0] } else { return Err(bad("event.midi", "note indices require exactly one MIDI clip")); };
+        let indices = indices.as_array().ok_or_else(|| bad("event.midi", "indices must be an array"))?;
+        let mut selected = std::collections::HashSet::new();
+        for value in indices {
+            selected.insert(value.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| bad("event.midi", "invalid note index"))?);
+        }
+        let s = e.session_mut();
+        let Some(c) = s.find_clip_mut(id) else { return Err(bad("event.midi", "no such clip")); };
+        let ClipContent::Midi { sequence } = &mut c.content else { return Err(bad("event.midi", "not a MIDI clip")); };
+        if selected.iter().any(|i| *i >= sequence.notes.len()) { return Err(bad("event.midi", "note index out of range")); }
+        let mut notes: Vec<_> = sequence.notes.iter().copied().enumerate().filter_map(|(i,n)| selected.contains(&i).then_some(n)).collect();
+        f(&mut notes);
+        for ((_, target), note) in sequence.notes.iter_mut().enumerate().filter(|(i,_)| selected.contains(i)).zip(notes) {
+            *target = note;
+        }
+        let remapped = super::midi::sort_selection(sequence, &selected);
+        return Ok(json!({"notes": remapped.len(), "indices": remapped}));
+    }
     let s = e.session_mut();
     let mut n = 0;
     for id in ids {

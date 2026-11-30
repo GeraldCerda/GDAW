@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
             e.transport_requests.push(if bool_or(p, "start_playback", true) { TransportRequest::Record } else { TransportRequest::RecordArm });
             Ok(json!({}))
         }),
-        cmd!(noundo "transport.loop", "Arrangement Loop", [], Some("Cmd+L"), "{start?, end?, length?, enabled?, selection?: bool}", always, set_loop),
+        cmd!(noundo "transport.loop", "Arrangement Loop", [], None, "{start?, end?, length?, enabled?, selection?: bool}", always, set_loop),
         cmd!(noundo "transport.pause", "Pause", [], None, "{}", always, |e, _| { e.transport_requests.push(TransportRequest::Pause); Ok(json!({})) }),
         cmd!(noundo "transport.half_speed", "Half-Speed Playback", [], Some("Shift+Space"), "{}", always, |e, _| { e.transport_requests.push(TransportRequest::HalfSpeed); Ok(json!({})) }),
         cmd!(noundo "transport.play_selection", "Play Edit", ["Edit", "Selection"], Some("Alt+["), "{}", always, |e, _| { e.transport_requests.push(TransportRequest::PlaySelection); Ok(json!({})) }),

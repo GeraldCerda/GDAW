@@ -100,7 +100,7 @@ fn note_edit(e: &mut Engine, p: &Value) -> Result<Value> {
     Ok(json!({"note": edited, "index": selection.first()}))
 }
 
-fn sort_selection(seq: &mut Sequence, selected: &std::collections::HashSet<usize>) -> Vec<usize> {
+pub(super) fn sort_selection(seq: &mut Sequence, selected: &std::collections::HashSet<usize>) -> Vec<usize> {
     let mut order: Vec<_> = seq.notes.iter().enumerate().map(|(index, note)| (index, *note)).collect();
     order.sort_by_key(|(_, note)| (note.start, note.pitch, note.channel, note.length, note.velocity));
     let indices = order.iter().enumerate().filter_map(|(index, (original, _))| selected.contains(original).then_some(index)).collect();

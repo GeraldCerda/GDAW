@@ -298,3 +298,16 @@ fn shift_tab_extends_the_selection_and_tab_to_transient_stops_on_hits() {
         assert_eq!(start(&app), clip.start, "{os:?}");
     }
 }
+
+#[test]
+fn command_l_locks_clips_instead_of_toggling_the_loop() {
+    let (ctx, mut app) = rig(OperatingSystem::Mac);
+    let id = app.engine.session().track_by_name("Kick").unwrap().clips()[0].id;
+    app.run("edit.select", json!({"clips": [id.0]})).unwrap();
+    let before = app.engine.session().edit.loop_playback;
+    press(&ctx, &mut app, Key::L, MAC_CMD);
+    assert!(app.engine.session().find_clip(id).unwrap().1.locked);
+    assert_eq!(app.engine.session().edit.loop_playback, before);
+    press(&ctx, &mut app, Key::L, MAC_CMD);
+    assert!(!app.engine.session().find_clip(id).unwrap().1.locked);
+}

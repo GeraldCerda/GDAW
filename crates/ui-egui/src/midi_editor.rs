@@ -190,8 +190,8 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     });
     if let Some((id, mut p)) = op {
         p["clips"] = json!([cid.0]);
-        let _ = app.run(id, p);
-        app.midi.selected.clear();
+        if !app.midi.selected.is_empty() { p["indices"] = json!(app.midi.selected); }
+        if let Ok(result) = app.run(id, p) { app.midi.selected = selected_indices(&result); }
     }
     let s = app.engine.session_arc();
     let sr = s.sample_rate;
@@ -350,8 +350,8 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
             app.midi.band = None;
         }
     }
-    if resp.dragged()
-        && let (Some(d), Some(p)) = (&mut app.midi.drag, resp.interact_pointer_pos())
+    if (resp.dragged() || resp.drag_stopped())
+        && let (Some(d), Some(p)) = (&mut app.midi.drag, resp.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()))
     {
         d.dx_ticks = snap(p.x - d.start.x);
         d.dy_semi = -((p.y - d.start.y) / ROW_H).round() as i64;
