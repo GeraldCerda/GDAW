@@ -155,6 +155,8 @@ impl Writer {
         };
         if let Err(e) = &self.written {
             report(&self.failure, e.clone());
+        } else {
+            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 }
@@ -203,8 +205,8 @@ impl Autosave {
                 continue;
             }
             let Some(audio) = audio else { continue };
-            let name = match self.copies.remove(&src.id) {
-                Some((copy, name)) if copy.upgrade().is_some_and(|a| Arc::ptr_eq(&a, audio)) => name,
+            let name = match self.copies.get(&src.id) {
+                Some((copy, name)) if copy.upgrade().is_some_and(|a| Arc::ptr_eq(&a, audio)) && audio_dir.join(name).is_file() => name.clone(),
                 _ => {
                     let name = format!("{} {}.wav", sanitize_name(&src.name), self.next);
                     self.next += 1;
@@ -223,8 +225,9 @@ impl Autosave {
         let text = s.to_json().map_err(|err| EngineError::Io(err.to_string()))?;
         write_atomically(&self.dir.join(ORIGIN), origin.unwrap_or_default().as_bytes())?;
         write_atomically(&self.dir.join(SESSION), text.as_bytes())?;
+        let retained: std::collections::HashSet<_> = copies.values().map(|(_, name)| name.clone()).collect();
         for (_, name) in std::mem::replace(&mut self.copies, copies).into_values() {
-            let _ = std::fs::remove_file(audio_dir.join(name));
+            if !retained.contains(&name) { let _ = std::fs::remove_file(audio_dir.join(name)); }
         }
         if let Some(r) = recording {
             let plan = serde_json::to_string(r).map_err(|err| EngineError::Io(err.to_string()))?;
@@ -294,9 +297,10 @@ pub fn recover(e: &mut Engine, left: &Leftover) -> Result<Vec<String>> {
     let mut missing = open_session(&mut r, &left.dir.join(SESSION).to_string_lossy())?;
     let mut s = r.session().clone();
     let unfinished = unfinished_takes(left, &s, &mut missing);
-    if let Some(home) = left.origin.as_deref().and_then(|o| Path::new(o).parent()) {
+    if let Some(home) = left.origin.as_deref().and_then(|o| Path::new(o).parent()).and_then(|p| std::path::absolute(p).ok()) {
+        s.folder = Some(home.clone());
         for src in s.sources.iter_mut().filter(|src| !src.unsaved) {
-            if let Ok(rel) = Path::new(&src.path).strip_prefix(home) {
+            if let Ok(rel) = Path::new(&src.path).strip_prefix(&home) {
                 src.path = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
             }
         }
