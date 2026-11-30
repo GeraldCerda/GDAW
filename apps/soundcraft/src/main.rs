@@ -257,7 +257,7 @@ fn services() -> Services {
                 "file.print_score" => rfd::FileDialog::new().add_filter("SVG Score", &["svg"]),
                 _ => rfd::FileDialog::new().add_filter("GDAW Session", &["gdaw", "gdawz", "scraft", "scraftz"]),
             };
-            if let Some(dir) = path.parent().filter(|dir| dir.is_dir()) {
+            if let Some(dir) = path.parent().and_then(|dir| dir.ancestors().find(|ancestor| ancestor.is_dir())) {
                 d = d.set_directory(dir);
             }
             if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
@@ -266,7 +266,10 @@ fn services() -> Services {
             d.save_file().map(|p| p.to_string_lossy().into_owned())
         })),
         pick_folder: Some(Box::new(|start: &str| {
-            rfd::FileDialog::new().set_directory(start).pick_folder().map(|p| p.to_string_lossy().into_owned())
+            let start = std::path::Path::new(start);
+            let dialog = rfd::FileDialog::new();
+            let dialog = if let Some(dir) = start.ancestors().find(|dir| dir.is_dir()) { dialog.set_directory(dir) } else { dialog };
+            dialog.pick_folder().map(|p| p.to_string_lossy().into_owned())
         })),
     }
 }
