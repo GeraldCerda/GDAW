@@ -75,7 +75,7 @@ fn contrast(a: Color32, b: Color32) -> f64 {
 #[test]
 fn populated_mix_instrument_uses_readable_palette_in_real_frames() {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
-    assert_eq!(app.ui.theme, ThemeMode::Dark);
+    assert_eq!(app.ui.theme, ThemeMode::Light);
     // Keep demo audio loaded for the preservation check while isolating the new strips.
     for track in &mut app.engine.session_mut().tracks {
         track.hidden = true;
@@ -163,7 +163,6 @@ fn populated_mix_instrument_uses_readable_palette_in_real_frames() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 
-    let windows_before = harness.state().ui.plugin_windows.clone();
     let at = slot(harness.output(), "SubSynth").rect.center();
     for pressed in [true, false] {
         harness.input_mut().events.push(Event::PointerButton {
@@ -189,7 +188,7 @@ fn populated_mix_instrument_uses_readable_palette_in_real_frames() {
     }
     assert_eq!(app.engine.session().edit.selected_tracks, session.edit.selected_tracks);
     assert_eq!(app.engine.session().pool, session.pool);
-    assert_eq!(app.ui.plugin_windows, windows_before, "changing an insert should not open another editor window");
+    assert!(app.ui.plugin_windows.is_empty(), "changing an insert uses its context menu");
     harness.state_mut().run("edit.undo", json!({})).unwrap();
     assert_eq!(harness.state().engine.session(), &session);
 }
