@@ -971,6 +971,7 @@ impl MixEngine {
         }
         self.track_latency = if pdc { work.iter().map(|(_, st)| st.latency).max().unwrap_or(0) } else { 0 };
         self.main_arrival = 0;
+        let extra_outputs = s.edit.values.range::<str, _>((Bound::Included("plugin_output."), Bound::Unbounded)).next().is_some_and(|(key, _)| key.starts_with("plugin_output."));
         for &i in &order {
             let Some(t) = s.tracks.get(i).filter(|t| live(t)) else { continue };
             let input = if is_aux(t) {
@@ -1000,9 +1001,11 @@ impl MixEngine {
                     _ => {}
                 }
             }
-            for slot in 0..=soundcraft_model::INSERT_SLOTS {
-                for output in 1..16 {
-                    if let Some(bus) = plugin_output(s, t.id, slot, output).and_then(|bus| self.busses.get_mut(&bus)) { bus.arrival = bus.arrival.max(*arrival); }
+            if extra_outputs {
+                for slot in 0..=soundcraft_model::INSERT_SLOTS {
+                    for output in 1..16 {
+                        if let Some(bus) = plugin_output(s, t.id, slot, output).and_then(|bus| self.busses.get_mut(&bus)) { bus.arrival = bus.arrival.max(*arrival); }
+                    }
                 }
             }
         }
@@ -1678,6 +1681,9 @@ pub fn structure_fingerprint(s: &Session) -> usize {
     s.main_format().hash(&mut h);
     for (parameter, value) in &s.edit.values {
         if parameter.starts_with("clip_fx.") { parameter.hash(&mut h); value.to_bits().hash(&mut h); }
+    }
+    for flag in &s.edit.flags {
+        if flag.starts_with("clip_fx.bypass.") { flag.hash(&mut h); }
     }
     h.finish() as usize
 }
@@ -3022,6 +3028,19 @@ mod tests {
         lane.set_point(0, -48.0);
         tr.automation.push(lane);
         assert_eq!(render_range(&s, Range::new(0, 12_000), 512), reference);
+    }
+
+    #[test]
+    fn unrelated_interface_values_do_not_rebuild_audio_graph() {
+        let mut session = Session::default();
+        let original = structure_fingerprint(&session);
+        session.edit.values.insert("view.test_scroll".into(), 123.0);
+        assert_eq!(structure_fingerprint(&session), original);
+        session.edit.values.insert("clip_fx.1.gain".into(), -3.0);
+        assert_ne!(structure_fingerprint(&session), original);
+        let effects = structure_fingerprint(&session);
+        session.edit.flags.insert("clip_fx.bypass.1".into());
+        assert_ne!(structure_fingerprint(&session), effects);
     }
 
     fn session_with_dc(level: f32, frames: usize) -> (Session, TrackId) {
