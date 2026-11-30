@@ -1827,6 +1827,24 @@ mod save_tests {
     }
 
     #[test]
+    fn session_backup_reopens_with_audio_and_requires_save_as() {
+        let dir = std::env::temp_dir().join(format!("gdaw-backup-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Song.gdaw").to_string_lossy().into_owned();
+        let mut e = with_take(0.5);
+        save_session(&mut e, &path).unwrap();
+        e.execute("track.new", &json!({"name": "Another track"})).unwrap();
+        save_session(&mut e, &path).unwrap();
+        let backup = dir.join("Backups/Song backup 1.gdaw");
+        let mut r = Engine::default();
+        assert!(open_session(&mut r, &backup.to_string_lossy()).unwrap().is_empty());
+        assert!(r.path.is_none());
+        assert_eq!(r.session().pool.get(r.session().sources[0].id).unwrap().buffer.channels[0][0], 0.5);
+        assert!(save_session_copy(&e, &path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn saving_keeps_the_last_ten_versions_as_backups() {
         let dir = std::env::temp_dir().join(format!("soundcraft-backups-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
