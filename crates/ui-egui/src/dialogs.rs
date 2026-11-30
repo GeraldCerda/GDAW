@@ -35,6 +35,8 @@ pub struct Dialogs {
     pub open: Option<Dialog>,
     /// Runs once the session has been saved from `SaveChanges`.
     after_save: Option<(String, Value)>,
+    error: Option<String>,
+    save_name: Option<(String, String)>,
 }
 
 impl Dialogs {
@@ -83,6 +85,8 @@ impl Dialogs {
     /// Open the dialog for a command; false when the command has no dialog.
     pub fn open_for_command(&mut self, e: &Engine, id: &str) -> bool {
         self.after_save = None;
+        self.error = None;
+        self.save_name = None;
         let home = default_dir();
         let name = soundcraft_engine::io::sanitize_name(&e.session().name);
         self.open = Some(match id {
@@ -170,6 +174,7 @@ pub fn ask_to_save(app: &mut SoundApp, id: &str, params: &Value) -> bool {
     if !app.engine.is_dirty() {
         return false;
     }
+    app.dialogs.error = None;
     app.dialogs.open = Some(Dialog::SaveChanges { then: (id.into(), params.clone()) });
     true
 }
@@ -263,11 +268,11 @@ fn suggested_session_path(e: &Engine, home: &str, command: &str) -> String {
     let parent = current.and_then(|path| path.parent()).filter(|path| !path.as_os_str().is_empty());
     let folder = parent.unwrap_or(&root);
     let copy = command == "session.save_copy";
-    let version = if copy { format!("{name} Copy") } else { format!("{name} v2") };
-    let initial = if current.is_none() { name } else { version };
+    let (base, next) = name.rsplit_once(" v").and_then(|(base, version)| version.parse::<u32>().ok().map(|number| (base.to_string(), number.saturating_add(1)))).unwrap_or_else(|| (name.clone(), 2));
+    let initial = if current.is_none() { name } else if copy { format!("{name} Copy") } else { format!("{base} v{next}") };
     let project_root = if copy { folder.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(folder) } else { folder };
     for index in 1..=10_000 {
-        let stem = if index == 1 { initial.clone() } else { format!("{initial} {index}") };
+        let stem = if index == 1 { initial.clone() } else if !copy && current.is_some() { format!("{base} v{}", next.saturating_add(index - 1)) } else { format!("{initial} {index}") };
         let path = if current.is_none() || copy { project_root.join(&stem).join(format!("{stem}.gdaw")) } else { project_root.join(format!("{stem}.gdaw")) };
         if !path.exists() { return path.to_string_lossy().into_owned(); }
     }
@@ -323,6 +328,11 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         .anchor(Align2::CENTER_CENTER, vec2(0.0, -80.0))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if let Some(error) = &app.dialogs.error {
+                ui.set_max_width(560.0);
+                ui.colored_label(egui::Color32::from_rgb(230, 110, 95), error);
+                ui.separator();
+            }
             match &mut d {
                 Dialog::NewTracks { count, format, kind, timebase, name } => {
                     ui.horizontal(|ui| {
@@ -464,7 +474,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                     let session_save = matches!(cmd.as_str(), "session.save_as" | "session.save_copy") && !cfg!(target_arch = "wasm32");
                     if session_save {
                         let current = std::path::PathBuf::from(path.as_str());
-                        let mut name = current.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                        let mut name = app.dialogs.save_name.as_ref().filter(|(previous, _)| previous == path).map(|(_, name)| name.clone()).unwrap_or_else(|| current.file_stem().unwrap_or_default().to_string_lossy().into_owned());
                         let mut folder = current.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
                         let extension = current.extension().and_then(|x| x.to_str()).unwrap_or("gdaw");
                         ui.label(if cmd == "session.save_copy" { "Create an independent session copy. Your current session stays open." } else { "Name your session and choose where its project files will live." });
@@ -474,11 +484,12 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         }).inner;
                         if renamed && !name.trim().is_empty() {
                             let name = soundcraft_engine::io::sanitize_name(&name);
-                            if app.engine.path.is_none() && folder.file_name() == current.file_stem() {
+                            if (app.engine.path.is_none() || cmd == "session.save_copy") && folder.file_name() == current.file_stem() {
                                 if let Some(parent) = folder.parent() { folder = parent.join(&name); }
                             }
                             *path = folder.join(format!("{name}.{extension}")).to_string_lossy().into_owned();
                         }
+                        app.dialogs.save_name = Some((path.clone(), name));
                         ui.horizontal(|ui| {
                             ui.label("Project folder");
                             if let Some(pick) = &app.services.pick_folder
@@ -491,12 +502,25 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         });
                         ui.small("Audio media is saved beside the session. Ordinary Save updates the same session; Save As creates another version.");
                     }
+                    if cmd == "session.open" && !app.ui.recent_sessions.is_empty() {
+                        ui.label("Recent sessions");
+                        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                            for recent in &app.ui.recent_sessions {
+                                let available = std::path::Path::new(recent).is_file();
+                                let name = std::path::Path::new(recent).file_stem().unwrap_or_default().to_string_lossy();
+                                if ui.add_enabled(available, egui::Button::new(name.as_ref())).on_hover_text(recent).clicked() {
+                                    action = Some((cmd.clone(), json!({"path": recent})));
+                                }
+                            }
+                        });
+                        ui.separator();
+                    }
                     ui.add(egui::TextEdit::singleline(path).desired_width(420.0).hint_text("Session file location"));
                     if let Some(pick) = &app.services.pick_open
                         && !saving_path(cmd)
                         && key != "dir"
                         && ui.button("Browse…").clicked()
-                        && let Some(p) = pick(cmd, &[])
+                        && let Some(p) = pick(cmd, if cmd == "session.open" { std::slice::from_ref(&path.as_str()) } else { &[] })
                     {
                         *path = p;
                     }
@@ -520,7 +544,9 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         ui.label(format!("“{}” already exists. Do you want to replace it?", file.file_name().unwrap_or_default().to_string_lossy()));
                     }
                     let label = if replaces { "Replace" } else if saving_path(cmd) { "Save" } else if cmd == "session.open" { "Open" } else { "OK" };
-                    if !path.trim().is_empty() && buttons(ui, label, enter && !replaces) {
+                    let name_valid = !session_save || app.dialogs.save_name.as_ref().is_none_or(|(previous, name)| previous != path || !name.trim().is_empty());
+                    let valid = !path.trim().is_empty() && name_valid;
+                    if buttons(ui, label, enter && valid && !replaces) && valid {
                         let mut v = json!({});
                         v[key.as_str()] = json!(path);
                         if replaces {
@@ -662,6 +688,8 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
     if esc || ctx.memory(|m| m.data.get_temp::<bool>(egui::Id::new("dlg_cancel")).unwrap_or(false)) {
         keep = false;
         app.dialogs.after_save = None;
+        app.dialogs.error = None;
+        app.dialogs.save_name = None;
         ctx.memory_mut(|m| m.data.remove::<bool>(egui::Id::new("dlg_cancel")));
     }
     if !keep { action = None; save_first = None; }
@@ -687,9 +715,10 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
             Ok(v) if cmd == "file.export_clips" => {
                 app.ui.status = format!("Exported {} clip(s) to {}", v["written"], v["dir"].as_str().unwrap_or_default());
             }
-            Ok(_) => { succeeded = true; }
+            Ok(_) => { succeeded = true; app.dialogs.error = None; app.dialogs.save_name = None; }
             Err(e) => {
-                app.ui.status = e;
+                app.ui.status = e.clone();
+                app.dialogs.error = Some(e);
                 keep = matches!(d, Dialog::PathPrompt { .. } | Dialog::NewSession { .. });
                 if saving && !keep { app.dialogs.open = Some(d.clone()); }
             }
@@ -793,6 +822,18 @@ fn audiosuite_window(app: &mut SoundApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_paths_offer_versions_and_independent_copies() {
+        let mut e = Engine::default();
+        e.session_mut().name = "Song v2".into();
+        e.path = Some("/tmp/GDAW QA/Song/Song v2.gdaw".into());
+        assert!(suggested_session_path(&e, "/tmp/GDAW QA", "session.save_as").ends_with("/Song/Song v3.gdaw"));
+        assert!(suggested_session_path(&e, "/tmp/GDAW QA", "session.save_copy").ends_with("/Song v2 Copy/Song v2 Copy.gdaw"));
+        e.path = None;
+        e.session_mut().name = "New/Song".into();
+        assert!(suggested_session_path(&e, "/tmp/GDAW QA", "session.save").ends_with("/Documents/GDAW Sessions/New_Song/New_Song.gdaw"));
+    }
 
     #[test]
     fn file_commands_get_path_prompts_with_sensible_names() {
