@@ -438,6 +438,24 @@ pub(crate) fn undo_history(app: &mut SoundApp, ui: &mut Ui) {
     });
 }
 
+pub(crate) fn formatted_plugin_parameter(app: &SoundApp, ui: &Ui, track: TrackId, slot: usize, plugin: &str, parameter: &soundcraft_dsp::ParamInfo, value: f32) -> String {
+    let fallback = || if slot == soundcraft_mix::INSTRUMENT_SLOT {
+        crate::sampler_window::format_param(plugin, parameter, value)
+    } else { parameter.format(value) };
+    if !soundcraft_mix::is_third_party(plugin) { return fallback(); }
+    let Some(player) = &app.player else { return fallback(); };
+    if !player.has_editor(track, slot) { return fallback(); }
+    let key = ui.id().with(("plugin_value_text", track.0, slot, plugin, parameter.id));
+    let now = ui.input(|input| input.time);
+    let bits = value.to_bits();
+    if let Some((cached_bits, time, text)) = ui.ctx().data(|data| data.get_temp::<(u32, f64, String)>(key)) {
+        if cached_bits == bits && now >= time && now - time < 0.5 { return text; }
+    }
+    let text = player.editor_parameter_text(track, slot, parameter.id, value).unwrap_or_else(fallback);
+    ui.ctx().data_mut(|data| data.insert_temp(key, (bits, now, text.clone())));
+    text
+}
+
 fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
     let wins = app.ui.plugin_windows.clone();
     let mut keep = Vec::new();
@@ -545,7 +563,7 @@ fn plugin_windows(app: &mut SoundApp, ctx: &egui::Context) {
                                 }
                             }
                             let _ = resp;
-                            let shown = if instrument { crate::sampler_window::format_param(&ins.plugin, p, x) } else { p.format(x) };
+                            let shown = formatted_plugin_parameter(app, ui, tid, slot, &ins.plugin, p, x);
                             ui.label(egui::RichText::new(shown).font(mono(11.0)));
                             ui.end_row();
                         }
