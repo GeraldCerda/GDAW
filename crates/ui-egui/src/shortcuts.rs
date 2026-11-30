@@ -110,8 +110,8 @@ fn command_for(key: Key, mods: Modifiers, mac: bool) -> Option<&'static str> {
 fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
     let plain = !m.command && !m.alt && !m.ctrl && !m.shift;
     match key {
-        Key::F9 if !m.command && !m.alt && !m.ctrl => {
-            let _ = app.run("transport.record", json!({"start_playback": !m.shift}));
+        Key::F9 if plain => {
+            let _ = app.run("edit.tool", json!({"tool": "scrubber"}));
             true
         }
         Key::Space if !m.command && !m.alt => {
