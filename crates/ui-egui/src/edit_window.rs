@@ -568,10 +568,11 @@ fn loop_brace(app: &mut SoundApp, ui: &mut Ui, area: Rect, tl: Rect) {
             && let Some((original, origin_x)) = ui.ctx().data(|data| data.get_temp::<(Range, f32)>(id))
         {
             let delta = soundcraft_time::to_samples(f64::from(pointer.x - origin_x) * s.edit.zoom.samples_per_px);
+            let flip = ui.input(|i| i.modifiers.command);
             let (start, end) = match part {
-                "left" => (snap(&s, original.start.saturating_add(delta).max(0)).min(original.end - 1), original.end),
-                "right" => (original.start, snap(&s, original.end.saturating_add(delta)).max(original.start.saturating_add(1))),
-                _ => { let start = snap(&s, original.start.saturating_add(delta).max(0)); (start, start.saturating_add(original.len())) },
+                "left" => (drag_snap(&s, original.start.saturating_add(delta).max(0), flip).min(original.end - 1), original.end),
+                "right" => (original.start, drag_snap(&s, original.end.saturating_add(delta), flip).max(original.start.saturating_add(1))),
+                _ => { let start = drag_snap(&s, original.start.saturating_add(delta).max(0), flip); (start, start.saturating_add(original.len())) },
             };
             if (start, end) != (range.start, range.end) {
                 let _ = app.run("transport.loop", json!({"start": start, "end": end, "enabled": s.edit.loop_playback}));
@@ -2644,7 +2645,7 @@ fn automation_id(p: &AutoParam) -> String {
 
 /// Grid snapping while dragging; holding Cmd/Ctrl swaps Grid and Slip.
 fn drag_snap(s: &Session, at: Samples, flip: bool) -> Samples {
-    if s.edit.edit_mode.is_grid() != flip { s.edit.grid.snap(at, s.sample_rate, &s.tempo, s.frame_rate) } else { at }
+    if (s.edit.edit_mode.is_grid() || s.edit.flag(ops::SNAP_TO_GRID)) != flip { s.edit.grid.snap(at, s.sample_rate, &s.tempo, s.frame_rate) } else { at }
 }
 
 /// What a clip drag works out once per target track rather than every frame: where the tracks go
@@ -3024,6 +3025,16 @@ mod tests {
         assert!(h.state().engine.session().track(TrackId(track)).unwrap().mixer.input_monitor);
         click(&mut h, p + vec2(31.0, 28.0));
         assert!(!h.state().engine.session().track(TrackId(track)).unwrap().mixer.record_arm);
+    }
+
+    #[test]
+    fn snap_to_grid_in_slip_mode_respects_temporary_override() {
+        let mut engine = soundcraft_engine::Engine::default();
+        engine.execute("edit.mode", &json!({"mode": "slip", "snap_to_grid": true})).unwrap();
+        let s = engine.session();
+        let at = 13_337;
+        assert_eq!(drag_snap(s, at, false), s.edit.grid.snap(at, s.sample_rate, &s.tempo, s.frame_rate));
+        assert_eq!(drag_snap(s, at, true), at);
     }
 
     #[test]
