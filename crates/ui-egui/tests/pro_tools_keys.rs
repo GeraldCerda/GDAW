@@ -317,8 +317,8 @@ fn command_l_locks_clips_instead_of_toggling_the_loop() {
     app.run("edit.select", json!({"clips": [id.0]})).unwrap();
     let before = app.engine.session().edit.loop_playback;
     press(&ctx, &mut app, Key::L, MAC_CMD);
-    assert!(app.engine.session().find_clip(id).unwrap().1.locked);
+    assert!(app.engine.session().find_clip(id).unwrap().1.edit_locked);
     assert_eq!(app.engine.session().edit.loop_playback, before);
     press(&ctx, &mut app, Key::L, MAC_CMD);
-    assert!(!app.engine.session().find_clip(id).unwrap().1.locked);
+    assert!(!app.engine.session().find_clip(id).unwrap().1.edit_locked);
 }
