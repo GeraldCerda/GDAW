@@ -513,8 +513,16 @@ pub fn playback_engine(app: &mut SoundApp, ctx: &egui::Context) {
     let mut refresh = false;
     let mut apply = false;
     let systems = audio_systems(ctx, false);
-    win(ctx, &mut open, "Playback Engine", vec2(460.0, 360.0), |ui| {
+    win(ctx, &mut open, "GDAW Settings — Audio", vec2(510.0, 430.0), |ui| {
         let t = Tokens::current();
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Audio");
+            if ui.button("I/O Routing").clicked() { app.ui.show_io_setup = true; }
+            if ui.button("Appearance").clicked() { let _ = app.run("window.ui_customization", json!({"value": true})); }
+            if ui.button("Keyboard Shortcuts").clicked() { app.ui.show_shortcuts = true; }
+            if ui.button("Plugins").clicked() { app.ui.show_browser = true; }
+        });
+        ui.separator();
         #[cfg(target_os = "macos")]
         {
             let (_, status, _) = discover_audio(false);
@@ -560,7 +568,7 @@ pub fn playback_engine(app: &mut SoundApp, ctx: &egui::Context) {
                 refresh = true;
             }
             let changed = draft != app.ui.audio;
-            if ui.add_enabled(changed, egui::Button::new("Apply")).on_hover_text("Reopen the audio devices with these settings").clicked() {
+            if ui.add_enabled((changed || app.player.is_none()) && !app.engine.transport.recording, egui::Button::new("Apply")).on_hover_text("Reopen the audio devices with these settings").clicked() {
                 apply = true;
             }
             if changed && ui.button("Revert").clicked() {

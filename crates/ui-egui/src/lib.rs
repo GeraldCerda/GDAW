@@ -555,6 +555,11 @@ impl SoundApp {
                     self.show_insert_result(&v);
                 }
                 if replacing { crate::sample_browser::stop(self); self.parameter_automation = parameter_automation::ParameterAutomation::default(); }
+                if matches!(id, "mix.record_arm" | "mix.input_monitor" | "track.input") {
+                    if self.engine.session().tracks.iter().any(physical_input_track) {
+                        self.ensure_input();
+                    }
+                }
                 if replacing || (id.starts_with("session.save") && !self.engine.is_dirty()) {
                     self.release_autosave(false);
                 }
@@ -690,6 +695,11 @@ impl SoundApp {
             return;
         }
         self.ensure_input();
+        #[cfg(target_os = "macos")]
+        if self.recorder.is_none() {
+            self.ui.status = format!("Cannot record: {}. Choose a working input in GDAW Settings.", self.input_status());
+            return;
+        }
         let takes = match self.arm_recorder() {
             Ok(takes) => takes,
             Err(err) => {
@@ -1090,6 +1100,10 @@ impl SoundApp {
     }
 
     pub fn input_status(&self) -> String {
+        #[cfg(target_os = "macos")]
+        if self.input_open.as_ref().is_some_and(|open| !open.timed_out) {
+            return "Connecting to selected audio input…".into();
+        }
         if let Some(recorder) = &self.recorder {
             format!("{} · {} Hz · {} inputs", recorder.device_name, recorder.sample_rate, recorder.channels)
         } else if let Some(error) = &self.input_error {

@@ -2988,6 +2988,21 @@ mod tests {
     }
 
     #[test]
+    fn record_arm_and_input_monitor_work_from_edit_header() {
+        let mut engine = soundcraft_engine::Engine::default();
+        engine.execute("track.new", &json!({"name": "Record QA", "kind": "audio", "format": "stereo"})).unwrap();
+        let mut h = harness_with(engine);
+        let track = h.state().edit_layout.rows[0].0;
+        let p = row(&h, 0).min;
+        click(&mut h, p + vec2(31.0, 28.0));
+        assert!(h.state().engine.session().track(TrackId(track)).unwrap().mixer.record_arm);
+        click(&mut h, p + vec2(57.0, 28.0));
+        assert!(h.state().engine.session().track(TrackId(track)).unwrap().mixer.input_monitor);
+        click(&mut h, p + vec2(31.0, 28.0));
+        assert!(!h.state().engine.session().track(TrackId(track)).unwrap().mixer.record_arm);
+    }
+
+    #[test]
     fn time_ruler_drag_selects_grid_range_and_empty_loop_lane_creates_loop() {
         let mut engine = soundcraft_engine::Engine::default();
         engine.execute("track.new", &json!({"name": "Audio"})).unwrap();

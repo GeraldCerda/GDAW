@@ -31,8 +31,12 @@ impl NativeMenu {
         let menu = Menu::new();
         let (tx, events) = channel();
         let mut native = Self { menu, entries: Vec::new(), events, last_sync: None };
-        let app_menu = Submenu::new("G", true);
-        native.add_item(app, &app_menu, "About G", "", Some("window.about".into()))?;
+        let app_menu = Submenu::new("GDAW", true);
+        native.add_item(app, &app_menu, "About GDAW", "", Some("window.about".into()))?;
+        app_menu.append(&PredefinedMenuItem::separator())?;
+        native.add_item(app, &app_menu, "Settings…", "", Some("window.preferences".into()))?;
+        native.add_item(app, &app_menu, "Audio I/O Setup…", "", Some("window.io_setup".into()))?;
+        native.add_item(app, &app_menu, "Keyboard Shortcuts…", "", Some("window.shortcuts".into()))?;
         native.add_item(app, &app_menu, "Session Info", "", Some("window.session_info".into()))?;
         native.add_item(app, &app_menu, "Session Audio Health", "", Some("window.audio_health".into()))?;
         app_menu.append(&PredefinedMenuItem::separator())?;
@@ -75,7 +79,10 @@ impl NativeMenu {
     fn add_item(&mut self, app: &SoundApp, parent: &Submenu, label: &str, path: &str, command: Option<String>) -> muda::Result<()> {
         let (enabled, checked) = menus::item_state(app, path, command.as_deref());
         // egui owns keyboard shortcuts, so a key press is dispatched only once.
-        let item = CheckMenuItem::new(label, enabled, checked, None);
+        let accelerator = if command.as_deref() == Some("window.preferences") {
+            Some(muda::accelerator::Accelerator::new(Some(muda::accelerator::Modifiers::SUPER), muda::accelerator::Code::Comma))
+        } else { None };
+        let item = CheckMenuItem::new(label, enabled, checked, accelerator);
         parent.append(&item)?;
         self.entries.push(Entry { item, command, path: path.into(), enabled, checked });
         Ok(())

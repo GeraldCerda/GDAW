@@ -67,6 +67,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.midi_ops", "MIDI Operations", "", Some("Alt+Numpad3")),
     ("window.rtp", "MIDI Real-Time Properties", "", Some("Alt+Numpad4")),
     ("window.playback_engine", "Playback Engine", "", None),
+    ("window.preferences", "Settings", "", Some("Cmd+,")),
     ("ui.audio_device", "Audio Device", "", None),
     ("window.io_setup", "I/O Setup", "", None),
     ("window.shortcuts", "Keyboard Shortcuts", "", Some("Ctrl+Shift+K")),
@@ -573,6 +574,10 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
         "window.midi_ops" => toggle(&mut app.ui.show_midi_ops),
         "window.rtp" => toggle(&mut app.ui.show_rtp),
         "window.playback_engine" => toggle(&mut app.ui.show_playback_engine),
+        "window.preferences" => {
+            app.ui.show_playback_engine = true;
+            json!({"value": true})
+        },
         "window.io_setup" => toggle(&mut app.ui.show_io_setup),
         "window.shortcuts" => toggle(&mut app.ui.show_shortcuts),
         "window.color_palette" => toggle(&mut app.ui.show_color_palette),
