@@ -520,6 +520,11 @@ impl SoundApp {
 
     /// Run a command; errors go to the status line. Returns the result.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if id == "app.quit" && !self.quit_requested && dialogs::ask_to_save(self, id, &params) { return Ok(Value::Null); }
+        self.run_confirmed(id, params)
+    }
+
+    pub(crate) fn run_confirmed(&mut self, id: &str, params: Value) -> Result<Value, String> {
         if matches!(id, "session.new" | "session.open" | "session.close" | "session.revert") && bounce::refuses_session_switch(self) {
             return Err(self.ui.status.clone());
         }
@@ -554,14 +559,14 @@ impl SoundApp {
                     self.parameter_automation = parameter_automation::ParameterAutomation::default();
                     self.show_insert_result(&v);
                 }
-                if replacing { crate::sample_browser::stop(self); self.parameter_automation = parameter_automation::ParameterAutomation::default(); }
+                if replacing { self.invalidate_document_ui(); }
                 if matches!(id, "mix.record_arm" | "mix.input_monitor" | "track.input") {
                     if self.engine.session().tracks.iter().any(physical_input_track) {
                         self.ensure_input();
                     }
                 }
                 if matches!(id, "session.save" | "session.save_as" | "session.save_copy") {
-                    let path = v["path"].as_str().unwrap_or_default();
+                    let path = if id == "session.save_copy" { v["path"].as_str() } else { self.engine.path.as_deref().or_else(|| v["path"].as_str()) }.unwrap_or_default();
                     self.ui.status = format!("{}: {path}", if id == "session.save_copy" { "Session copy saved" } else { "Session saved" });
                 }
                 if id == "session.open" {
@@ -909,6 +914,15 @@ impl SoundApp {
     }
 
     /// Replace the open session with unsaved work an earlier run left behind.
+    fn invalidate_document_ui(&mut self) {
+        crate::sample_browser::stop(self);
+        if let Some(player) = &self.player { player.invalidate_document(); }
+        self.parameter_automation = parameter_automation::ParameterAutomation::default();
+        self.ui.plugin_windows.clear();
+        self.pending_editors.clear();
+        self.midi = midi_editor::MidiEditorState::default();
+    }
+
     pub fn recover(&mut self, left: &soundcraft_engine::autosave::Leftover) {
         if self.engine.transport.recording {
             self.ui.status = "Stop recording before recovering other work.".into();
@@ -922,7 +936,8 @@ impl SoundApp {
         self.close_autosave();
         match soundcraft_engine::autosave::recover(&mut self.engine, left) {
             Ok(missing) => {
-                if self.write_autosave() {
+                self.invalidate_document_ui();
+                if self.write_autosave() && missing.is_empty() {
                     soundcraft_engine::autosave::discard(left);
                 }
                 self.ui.status = match missing.len() {
