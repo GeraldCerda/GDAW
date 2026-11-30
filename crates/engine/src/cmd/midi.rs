@@ -133,6 +133,11 @@ fn notes_move(e: &mut Engine, p: &Value) -> Result<Value> {
     let dt = i64_or(p, "ticks", 0);
     let ds = i64_or(p, "semitones", 0);
     let seq = seq_mut(e, id, "midi.notes_move")?;
+    let mut selected = seq.notes.iter().enumerate().filter(|(i, _)| idx.contains(i)).map(|(_, n)| n);
+    let Some(first) = selected.next() else { return Ok(json!({"moved": 0, "indices": []})); };
+    let (min_start, max_start, min_pitch, max_pitch) = selected.fold((first.start, first.start, first.pitch, first.pitch), |(lo, hi, low, high), n| (lo.min(n.start), hi.max(n.start), low.min(n.pitch), high.max(n.pitch)));
+    let dt = dt.clamp(min_start.max(0).saturating_neg(), i64::MAX.saturating_sub(max_start));
+    let ds = ds.clamp(-i64::from(min_pitch), 127 - i64::from(max_pitch));
     for (i, n) in seq.notes.iter_mut().enumerate() {
         if idx.contains(&i) {
             n.start = n.start.saturating_add(dt).max(0);
@@ -164,6 +169,21 @@ mod tests {
         e.execute("midi.note_delete", &json!({"clip": clip, "indices": [0]})).unwrap();
         assert_eq!(e.execute("midi.notes", &json!({"clip": clip})).unwrap()["notes"].as_array().map(Vec::len), Some(1));
         assert!(e.execute("midi.note_edit", &json!({"clip": clip, "index": 99})).is_err());
+    }
+
+    #[test]
+    fn moving_notes_preserves_intervals_at_timeline_and_pitch_limits() {
+        let mut e = Engine::default();
+        let t = e.session_mut().add_track(TrackKind::Instrument, ChannelFormat::Stereo, Some("Keys"));
+        let clip = e.execute("midi.new_clip", &json!({"track": t.0})).unwrap()["clip"].clone();
+        e.execute("midi.note_add", &json!({"clip": clip, "pitch": 2, "start_ticks": 120})).unwrap();
+        e.execute("midi.note_add", &json!({"clip": clip, "pitch": 9, "start_ticks": 360})).unwrap();
+        e.execute("midi.notes_move", &json!({"clip": clip, "indices": [0, 1], "ticks": -480, "semitones": -12})).unwrap();
+        let notes = e.execute("midi.notes", &json!({"clip": clip})).unwrap();
+        assert_eq!(notes["notes"][0]["start"], 0);
+        assert_eq!(notes["notes"][1]["start"], 240);
+        assert_eq!(notes["notes"][0]["pitch"], 0);
+        assert_eq!(notes["notes"][1]["pitch"], 7);
     }
 
     #[test]
