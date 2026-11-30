@@ -984,6 +984,10 @@ pub fn save_copy(e: &Engine, path: &str) -> Result<usize> {
 /// File › Save Session Copy In: a normal session folder that does not rename, retarget or
 /// clean the session that stays open.
 pub fn save_session_copy(e: &Engine, path: &str) -> Result<usize> {
+    let target = session_file(path);
+    if e.path.as_deref().is_some_and(|current| same_path(Path::new(current), &target)) {
+        return Err(EngineError::Io("Choose a different file for the session copy. The current session cannot be its own copy.".into()));
+    }
     if is_bundle_path(path) { return export_project(e, path); }
     write_session(e.session(), path, false).map(|(_, n, _)| n)
 }
@@ -1061,6 +1065,13 @@ fn write_session(session: &Session, path: &str, overwrite: bool) -> Result<(Sess
         sync_dir(&audio_dir);
     }
     s.folder = Some(dir.clone());
+    if !same_dir {
+        for video in &mut s.videos {
+            if Path::new(&video.path).is_relative() && let Some(base) = &from {
+                video.path = base.join(&video.path).to_string_lossy().into_owned();
+            }
+        }
+    }
     if !overwrite && let Some(stem) = p.file_stem().and_then(|x| x.to_str()) {
         s.name = stem.to_string();
     }
@@ -1150,10 +1161,10 @@ pub fn session_file(path: &str) -> PathBuf {
 /// Copy In may write the open session's own file; other commands never ask.
 pub fn replaces(e: &Engine, command: &str, file: &Path) -> bool {
     match command {
-        "session.save" | "session.save_as" | "session.save_copy" => {
+        "session.save" | "session.save_as" => {
             file.exists() && !e.path.as_deref().is_some_and(|own| same_path(Path::new(own), file))
         }
-        "session.save_template" | "file.export_selected_tracks_as_session" => file.exists(),
+        "session.save_copy" | "session.save_template" | "file.export_selected_tracks_as_session" => file.exists(),
         _ => false,
     }
 }
@@ -1204,7 +1215,9 @@ pub fn open_session(e: &mut Engine, path: &str) -> Result<Vec<String>> {
     }
     let text = String::from_utf8(bytes).map_err(|error| EngineError::Io(error.to_string()))?;
     let mut s = Session::from_json(&text).map_err(|err| EngineError::Io(err.to_string()))?;
-    let dir = Path::new(path).parent().map(Path::to_path_buf).unwrap_or_default();
+    let file_dir = Path::new(path).parent().map(Path::to_path_buf).unwrap_or_default();
+    let backup = file_dir.file_name().is_some_and(|name| name == "Backups") && Path::new(path).file_stem().and_then(|stem| stem.to_str()).and_then(|stem| stem.rsplit_once(" backup ")).is_some_and(|(_, number)| number.parse::<u32>().is_ok());
+    let dir = if backup { file_dir.parent().unwrap_or(&file_dir).to_path_buf() } else { file_dir };
     let mut missing = Vec::new();
     let mut files = DecodedFiles::new();
     for src in &s.sources {
@@ -1217,7 +1230,7 @@ pub fn open_session(e: &mut Engine, path: &str) -> Result<Vec<String>> {
     missing.extend(relink_videos(&mut s, &dir));
     s.folder = Some(dir);
     e.replace_session(s);
-    e.path = Some(path.to_string());
+    e.path = if backup { None } else { Some(path.to_string()) };
     for m in &missing {
         e.message(format!("missing media: {m}"));
     }
