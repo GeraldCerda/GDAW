@@ -526,6 +526,7 @@ impl AudioState {
                     self.pending_len = 0;
                     self.read = 0.0;
                     self.mix.reset();
+                    self.shared.position.store(at, Ordering::Relaxed);
                 }
             }
         }
@@ -817,8 +818,7 @@ impl Player {
         { Player::open(session, cfg) }
     }
 
-    #[cfg(target_os = "macos")]
-    fn silent_hardware(session: Arc<Session>) -> Player {
+    pub fn silent_hardware(session: Arc<Session>) -> Player {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0), playing: AtomicBool::new(false),
             transport_intent: AtomicU64::new(0), transport_applied: AtomicU64::new(0),
@@ -1135,6 +1135,10 @@ impl Player {
         for e in self.side().editors.values_mut() {
             e.close();
         }
+    }
+
+    pub fn editor_parameter_text(&self, track: TrackId, slot: usize, id: &str, value: f32) -> Option<String> {
+        self.side().editors.get(&(track, slot))?.parameter_text(id, value)
     }
 
     pub fn editor_open(&self, track: TrackId, slot: usize) -> bool {
