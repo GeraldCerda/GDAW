@@ -469,6 +469,10 @@ impl Vst3Editor {
 }
 
 impl PluginEditor for Vst3Editor {
+    fn parameter_text(&self, id: &str, value: f32) -> Option<String> {
+        let index = self.info.params.iter().position(|parameter| parameter.id == id)?;
+        self.link.parameter_text(*self.ids.get(index)?, self.normalized(index, value)?)
+    }
     fn take_gestures(&mut self) -> Vec<(String, bool)> {
         let mut result = Vec::new();
         for _ in 0..256 {
