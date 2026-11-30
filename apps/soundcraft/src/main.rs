@@ -148,13 +148,13 @@ impl eframe::App for App {
         // title carries them; elsewhere the egui menu bar already does.
         let title = if self.sound.native_menu_bar {
             format!(
-                "{}{} — G — {}",
+                "{}{} — GDAW — {}",
                 self.sound.engine.session().name,
                 if self.sound.engine.is_dirty() { " *" } else { "" },
                 if self.sound.ui.window == soundcraft_ui_egui::MainWindow::Edit { "Edit" } else { "Mix" }
             )
         } else {
-            format!("{} — G", self.sound.engine.session().name)
+            format!("{} — GDAW", self.sound.engine.session().name)
         };
         set_title(ctx, title);
     }
@@ -244,7 +244,7 @@ fn services() -> Services {
                     &["wav", "wave", "bwf", "aif", "aiff", "aifc", "flac", "mp3", "ogg", "oga", "m4a", "m4b", "aac", "mp4", "caf", "mkv", "webm"],
                 ),
             };
-            let d = if purpose == "session.open" { hints.first().and_then(|path| std::path::Path::new(path).ancestors().find(|p| p.is_dir())).map_or(d.clone(), |dir| d.set_directory(dir)) } else { d };
+            let d = if purpose == "session.open" && let Some(dir) = hints.first().and_then(|path| std::path::Path::new(path).ancestors().find(|p| p.is_dir())) { d.set_directory(dir) } else { d };
             d.pick_file().map(|p| p.to_string_lossy().into_owned())
         })),
         pick_save: Some(Box::new(|purpose: &str, default: &str| {
