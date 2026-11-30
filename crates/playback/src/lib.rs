@@ -92,6 +92,7 @@ struct PreparedPlayback {
     mix: Option<MixEngine>,
     pending: Vec<Vec<f32>>,
     fresh: Vec<(TrackId, usize)>,
+    reset_document: bool,
 }
 
 struct PreparedInput {
@@ -102,14 +103,14 @@ struct PreparedInput {
 impl PreparedPlayback {
     fn new(session: Arc<Session>, instances: Vec<PreparedInstance>, rebuild: bool) -> Self {
         if !rebuild && instances.is_empty() {
-            return Self { session, mix: None, pending: Vec::new(), fresh: Vec::new() };
+            return Self { session, mix: None, pending: Vec::new(), fresh: Vec::new(), reset_document: false };
         }
         let fresh = instances.iter().map(|instance| (instance.track, instance.slot)).collect();
         let mut mix = new_engine(session.sample_rate.as_f64() as f32);
         mix.adopt(instances);
         mix.ensure_synced(&session);
         let pending = vec![vec![0.0; BLOCK]; soundcraft_mix::device_channels(&session)];
-        Self { session, mix: Some(mix), pending, fresh }
+        Self { session, mix: Some(mix), pending, fresh, reset_document: false }
     }
 }
 
@@ -444,8 +445,12 @@ impl AudioState {
                 }
                 Cmd::Ready(mut ready) => {
                     if let Some(mix) = &mut ready.mix {
-                        mix.inherit(&mut self.mix, &ready.session, &self.session, &ready.fresh);
-                        let format_changed = self.pending.len() != ready.pending.len() || self.session.sample_rate != ready.session.sample_rate;
+                        if ready.reset_document {
+                            std::mem::swap(&mut mix.input, &mut self.mix.input);
+                        } else {
+                            mix.inherit(&mut self.mix, &ready.session, &self.session, &ready.fresh);
+                        }
+                        let format_changed = ready.reset_document || self.pending.len() != ready.pending.len() || self.session.sample_rate != ready.session.sample_rate;
                         std::mem::swap(&mut self.mix, mix);
                         if format_changed {
                             std::mem::swap(&mut self.pending, &mut ready.pending);
@@ -715,11 +720,12 @@ struct Side {
     retired_previews: Option<Receiver<Arc<soundcraft_model::SourceAudio>>>,
     latest_session: Option<Arc<Session>>,
     last_graph_key: Option<(u32, usize, usize, usize)>,
+    reset_document: bool,
 }
 
 impl Side {
     fn new(rate: f32, garbage: Receiver<Vec<Box<dyn Plugin>>>) -> Side {
-        Side { shadow: HashMap::new(), rate, editors: HashMap::new(), layouts: HashMap::new(), load_failures: Vec::new(), states: BTreeMap::new(), refused: HashSet::new(), garbage, old_sessions: None, retired_states: None, retired_inputs: None, retired_previews: None, latest_session: None, last_graph_key: None }
+        Side { shadow: HashMap::new(), rate, editors: HashMap::new(), layouts: HashMap::new(), load_failures: Vec::new(), states: BTreeMap::new(), refused: HashSet::new(), garbage, old_sessions: None, retired_states: None, retired_inputs: None, retired_previews: None, latest_session: None, last_graph_key: None, reset_document: false }
     }
 
     /// Drops retired instances (closing their editors first, inside the plugin's drop) and
@@ -1032,6 +1038,16 @@ impl Player {
 
     /// Sends a new session snapshot to the audio thread, with freshly created (state-restored,
     /// prepared) instances of any third-party plugin it newly needs. Call on the UI thread.
+    pub fn invalidate_document(&self) {
+        let mut side = self.side();
+        let keys: Vec<_> = side.shadow.keys().copied().collect();
+        for key in keys { side.forget(key); }
+        side.load_failures.clear();
+        side.latest_session = None;
+        side.last_graph_key = None;
+        side.reset_document = true;
+    }
+
     pub fn update_session(&self, s: Arc<Session>) {
         self.side().latest_session = Some(s);
         self.flush_session();
@@ -1044,12 +1060,14 @@ impl Player {
         let Some(session) = side.latest_session.take() else { self.shared.session_pending.store(false, Ordering::Release); return };
         let instances = side.prepare(&session);
         let key = (session.sample_rate.hz(), soundcraft_mix::structure_fingerprint(&session), session.tracks.len(), session.busses.len());
-        let rebuild = side.last_graph_key != Some(key) || !instances.is_empty();
-        let ready = Box::new(PreparedPlayback::new(session, instances, rebuild));
+        let rebuild = side.reset_document || side.last_graph_key != Some(key) || !instances.is_empty();
+        let mut ready = Box::new(PreparedPlayback::new(session, instances, rebuild));
+        ready.reset_document = side.reset_document;
         if self.send(Cmd::Ready(ready)).is_err() {
             side.last_graph_key = None;
             self.shared.session_pending.store(false, Ordering::Release);
         } else {
+            side.reset_document = false;
             side.last_graph_key = Some(key);
         }
     }
