@@ -191,7 +191,7 @@ impl Autosave {
     /// running in it. Audio saved with it is referenced where it is; audio that exists only in
     /// memory is copied, once per recording or render.
     fn write(&mut self, session: &Session, origin: Option<&str>, recording: Option<&Recording>) -> Result<()> {
-        let base = origin.and_then(|p| Path::new(p).parent()).and_then(|p| std::path::absolute(p).ok());
+        let base = session.folder.as_deref().or_else(|| origin.and_then(|p| Path::new(p).parent())).and_then(|p| std::path::absolute(p).ok());
         let audio_dir = self.dir.join("Audio Files");
         let mut s = session.clone();
         let mut copies = BTreeMap::new();
@@ -221,6 +221,9 @@ impl Autosave {
             src.path = audio_dir.join(&name).to_string_lossy().into_owned();
             src.unsaved = true;
             copies.insert(src.id, (Arc::downgrade(audio), name));
+        }
+        for video in &mut s.videos {
+            if Path::new(&video.path).is_relative() && let Some(base) = &base { video.path = base.join(&video.path).to_string_lossy().into_owned(); }
         }
         let text = s.to_json().map_err(|err| EngineError::Io(err.to_string()))?;
         write_atomically(&self.dir.join(ORIGIN), origin.unwrap_or_default().as_bytes())?;
