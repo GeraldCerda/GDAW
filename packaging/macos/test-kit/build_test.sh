@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-kit_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+kit_dir="${GDAW_KIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)}"
 verify=0
 commit=""
 for argument in "$@"; do
@@ -30,7 +30,7 @@ build_log="$kit_dir/logs/build-$(date +%Y%m%d-%H%M%S).log"
 exec > >(tee -a "$build_log") 2>&1
 trap 'printf "\nStopped at line %s. Build log: %s\n" "$LINENO" "$build_log" >&2' ERR
 
-printf 'GDAW test revision: %s\nBuild log: %s\n' "$commit" "$build_log"
+printf 'GDAW revision: %s\nBuild log: %s\n' "$commit" "$build_log"
 if ! /usr/bin/xcode-select -p >/dev/null 2>&1 || ! /usr/bin/xcrun --find clang >/dev/null 2>&1; then
     /usr/bin/xcode-select --install || true
     printf 'Finish installing Apple Command Line Tools, then run this command again.\n'
@@ -93,31 +93,31 @@ test -x "$binary"
 version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$source_dir/Cargo.toml" | head -n 1)"
 test -n "$version"
 stage="$(mktemp -d "$kit_dir/app-stage.XXXXXX")"
-app="$stage/GDAW Test.app"
+app="$stage/GDAW.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/GDAW-Test"
-bash "$source_dir/packaging/macos/make-g-icon.sh" "$source_dir/Purple G icon with transparent background.png" "$app/Contents/Resources/GDAW-Test.icns"
+cp "$binary" "$app/Contents/MacOS/GDAW"
+bash "$source_dir/packaging/macos/make-g-icon.sh" "$source_dir/Purple G icon with transparent background.png" "$app/Contents/Resources/GDAW.icns"
 cp "$source_dir/LICENSE-MIT" "$source_dir/LICENSE-APACHE" "$source_dir/NOTICE" "$source_dir/ATTRIBUTION.md" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-<key>CFBundleName</key><string>GDAW Test</string>
-<key>CFBundleDisplayName</key><string>GDAW Test</string>
-<key>CFBundleExecutable</key><string>GDAW-Test</string>
+<key>CFBundleName</key><string>GDAW</string>
+<key>CFBundleDisplayName</key><string>GDAW</string>
+<key>CFBundleExecutable</key><string>GDAW</string>
 <key>CFBundleIdentifier</key><string>com.geraldcerda.gdaw.test</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
-<key>CFBundleIconFile</key><string>GDAW-Test</string>
+<key>CFBundleIconFile</key><string>GDAW</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 <key>NSRequiresAquaSystemAppearance</key><false/>
-<key>NSMicrophoneUsageDescription</key><string>GDAW Test records audio from the input you choose.</string>
+<key>NSMicrophoneUsageDescription</key><string>GDAW records audio from the input you choose.</string>
 <key>GDAWBuildCommit</key><string>$commit</string>
 </dict>
 </plist>
@@ -125,11 +125,18 @@ PLIST
 printf 'APPL????' > "$app/Contents/PkgInfo"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/xattr -cr "$app"
-/usr/bin/codesign --force --sign - --timestamp=none --entitlements "$source_dir/packaging/macos/entitlements.plist" "$app/Contents/MacOS/GDAW-Test"
+/usr/bin/codesign --force --sign - --timestamp=none --entitlements "$source_dir/packaging/macos/entitlements.plist" "$app/Contents/MacOS/GDAW"
 /usr/bin/codesign --force --sign - --timestamp=none --entitlements "$source_dir/packaging/macos/entitlements.plist" "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
 
-destination="/Applications/GDAW Test.app"
+destination="/Applications/GDAW.app"
+legacy="/Applications/GDAW Test.app"
+if /usr/bin/pgrep -x GDAW >/dev/null || /usr/bin/pgrep -x GDAW-Test >/dev/null; then
+    printf 'Quit GDAW before installation. The existing application is unchanged.\n' >&2
+    exit 1
+fi
+backup_dir="$kit_dir/application-backups"
+mkdir -p "$backup_dir"
 backup=""
 install_move() {
     if [ -w /Applications ]; then
@@ -139,13 +146,13 @@ install_move() {
     fi
 }
 if [ -e "$destination" ] || [ -L "$destination" ]; then
-    backup="/Applications/GDAW Test Backup $(date +%Y%m%d-%H%M%S)-$$.app"
+    backup="$backup_dir/GDAW Backup $(date +%Y%m%d-%H%M%S)-$.app"
     if [ -e "$backup" ] || [ -L "$backup" ]; then
         printf 'Backup destination already exists: %s\n' "$backup" >&2
         exit 1
     fi
     install_move "$destination" "$backup"
-    printf 'Previous tester kept at: %s\n' "$backup"
+    printf 'Previous application kept at: %s\n' "$backup"
 fi
 if ! install_move "$app" "$destination"; then
     if [ -n "$backup" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
@@ -154,7 +161,20 @@ if ! install_move "$app" "$destination"; then
     printf 'Installation failed. Staged application: %s\n' "$app" >&2
     exit 1
 fi
+installed=$(/usr/libexec/PlistBuddy -c 'Print :GDAWBuildCommit' "$destination/Contents/Info.plist")
+if [ "$installed" != "$commit" ] || ! /usr/bin/codesign --verify --strict --deep "$destination" || ! /usr/bin/cmp -s "$binary" "$destination/Contents/MacOS/GDAW"; then
+    install_move "$destination" "$stage/Failed GDAW.app"
+    if [ -n "$backup" ]; then install_move "$backup" "$destination"; fi
+    printf 'Installed application verification failed. Previous installation preserved.\n' >&2
+    exit 1
+fi
+if [ -e "$legacy" ] || [ -L "$legacy" ]; then
+    legacy_backup="$backup_dir/GDAW Test Backup $(date +%Y%m%d-%H%M%S)-$.app"
+    if ! install_move "$legacy" "$legacy_backup"; then
+        printf 'GDAW installed, but the legacy application could not be archived.\n' >&2
+        exit 1
+    fi
+fi
 rmdir "$stage"
-printf '\nInstalled tester: %s\n' "$destination"
-/usr/bin/open -R "$destination"
-bash "$kit_dir/launch_test.sh"
+printf '\nINSTALLATION VERIFIED\nApplication: %s\nRevision: %s\n' "$destination" "$installed"
+printf 'Application signature and executable verified. GDAW was not launched.\n'
