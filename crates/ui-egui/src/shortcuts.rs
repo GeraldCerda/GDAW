@@ -53,15 +53,21 @@ fn search_chord(m: Modifiers, mac: bool) -> bool {
     mac && m.ctrl && m.shift && !m.command && !m.alt
 }
 
-pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
-    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+pub fn handle_quit(app: &mut SoundApp, ctx: &egui::Context) -> bool {
     let mac = ctx.os() == egui::os::OperatingSystem::Mac;
     let quit = |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::Q, pressed: true, repeat: false, modifiers, .. } if modifiers.command && !modifiers.alt && !modifiers.shift && !(mac && modifiers.ctrl));
     if ctx.input(|input| input.events.iter().any(quit)) {
         ctx.input_mut(|input| input.events.retain(|event| !quit(event)));
         let _ = crate::dialogs::run_or_ask(app, "app.quit", json!({}));
-        return;
+        return true;
     }
+    false
+}
+
+pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    if handle_quit(app, ctx) { return; }
+    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
     crate::keypad::handle(app, ctx);
     if app.dialogs.open.is_some() {
         return;
