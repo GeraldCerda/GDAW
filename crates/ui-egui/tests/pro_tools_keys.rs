@@ -235,11 +235,12 @@ fn window_keys_open_their_windows() {
 }
 
 #[test]
-fn the_piano_roll_leaves_modified_arrows_to_the_shortcuts() {
+fn piano_roll_shortcuts_edit_notes_without_moving_arrangement() {
     let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
     app.ui.show_midi_editor = true;
     app.run("edit.select", json!({"tracks": ["Keys"]})).unwrap();
     let ctx = egui::Context::default();
+    ctx.set_os(OperatingSystem::Mac);
     let frame = |app: &mut SoundApp, events: Vec<Event>| {
         let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))), events, ..Default::default() };
         ctx.run_ui(raw, |ui| {
@@ -255,21 +256,22 @@ fn the_piano_roll_leaves_modified_arrows_to_the_shortcuts() {
     let body = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("soundcraft-midi-body"))).unwrap();
     frame(&mut app, vec![Event::PointerMoved(body.center())]);
     app.midi.selected = vec![0];
-    let pitch = |app: &SoundApp| {
+    let notes = |app: &SoundApp| {
         let clip = soundcraft_ui_egui::midi_editor::target_clip(app).unwrap();
         match &app.engine.session().find_clip(clip).unwrap().1.content {
-            ClipContent::Midi { sequence } => sequence.notes[0].pitch,
+            ClipContent::Midi { sequence } => sequence.notes.clone(),
             _ => panic!("not a MIDI clip"),
         }
     };
-    let before = pitch(&app);
-    for modifiers in [ALT_SHIFT, Modifiers::ALT, MAC_CMD, Modifiers::CTRL] {
-        frame(&mut app, keys(Key::ArrowUp, modifiers));
-    }
-    frame(&mut app, keys(Key::ArrowRight, Modifiers::SHIFT));
-    assert_eq!(pitch(&app), before);
-    frame(&mut app, keys(Key::ArrowUp, Modifiers::NONE));
-    assert_eq!(pitch(&app), before + 1);
+    let before = notes(&app);
+    let selection = app.engine.session().edit.selection;
+    frame(&mut app, keys(Key::ArrowUp, MAC_CMD));
+    assert_eq!(notes(&app)[app.midi.selected[0]].velocity, before[0].velocity.saturating_add(5).min(127));
+    frame(&mut app, keys(Key::ArrowUp, Modifiers::ALT));
+    let copied = notes(&app);
+    assert_eq!(copied.len(), before.len() + 1);
+    assert_eq!(copied[app.midi.selected[0]].pitch, before[0].pitch + 1);
+    assert_eq!(app.engine.session().edit.selection, selection);
 }
 
 #[test]
@@ -321,4 +323,18 @@ fn command_l_locks_clips_instead_of_toggling_the_loop() {
     assert_eq!(app.engine.session().edit.loop_playback, before);
     press(&ctx, &mut app, Key::L, MAC_CMD);
     assert!(!app.engine.session().find_clip(id).unwrap().1.edit_locked);
+}
+
+#[test]
+fn avid_session_and_loop_shortcuts_open_correct_dialogs() {
+    let (ctx, mut app) = rig(OperatingSystem::Mac);
+    press(&ctx, &mut app, Key::S, Modifiers { ctrl: true, ..MAC_CMD });
+    assert!(app.dialogs.open.is_some());
+    app.dialogs.open = None;
+    let id = app.engine.session().track_by_name("Kick").unwrap().clips()[0].id;
+    app.run("edit.select", json!({"clips": [id.0]})).unwrap();
+    let before = app.engine.session().edit.selection;
+    press(&ctx, &mut app, Key::L, Modifiers { alt: true, ..MAC_CMD });
+    assert!(app.dialogs.open.is_some());
+    assert_eq!(app.engine.session().edit.selection, before);
 }
