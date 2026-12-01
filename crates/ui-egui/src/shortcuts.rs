@@ -32,6 +32,8 @@ pub fn parse(s: &str) -> Option<(Modifiers, Key)> {
                     "." => Key::Period,
                     "/" => Key::Slash,
                     "'" => Key::Quote,
+                    ";" => Key::Semicolon,
+                    "\\" => Key::Backslash,
                     "=" => Key::Equals,
                     other => Key::from_name(other)?,
                 });
@@ -79,6 +81,14 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
         let _ = app.run("window.toggle_mix_edit", json!({}));
         ctx.input_mut(|input| input.events.retain(|event| !mixer_key(event)));
     }
+    let save = |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::S, pressed: true, repeat: false, modifiers, .. } if modifiers.command && !modifiers.alt && !modifiers.shift);
+    if ctx.input(|input| input.events.iter().any(save)) {
+        let save_as = ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { key: Key::S, pressed: true, repeat: false, modifiers, .. } if mac && modifiers.command && modifiers.ctrl && !modifiers.alt && !modifiers.shift)));
+        let id = if save_as { "session.save_as" } else { "session.save" };
+        if !crate::menus::invoke_shortcut_dialog(app, id) { let _ = app.run(id, json!({})); }
+        ctx.input_mut(|input| input.events.retain(|event| !save(event)));
+        return;
+    }
     if ctx.egui_wants_keyboard_input() {
         return;
     }
@@ -93,7 +103,7 @@ pub fn handle(app: &mut SoundApp, ctx: &egui::Context) {
     });
     // Cmd and Ctrl are separate keys only on macOS (asked at runtime so the web build in a Mac browser agrees).
     for (key, mods) in events {
-        if fixed(app, key, mods, mac) {
+        if crate::midi_editor::handle_key(app, ctx, key, mods, mac) || fixed(app, key, mods, mac) {
             continue;
         }
         if let Some(id) = command_for(key, mods, mac) {
@@ -139,7 +149,7 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             let _ = app.run("window.search", json!({}));
             true
         }
-        Key::Equals | Key::Plus if m.command && !m.alt && !(mac && m.ctrl) => {
+        Key::Equals | Key::Plus if m.command && !m.alt && !m.shift && !(mac && m.ctrl) => {
             let _ = app.run("window.toggle_mix_edit", json!({}));
             true
         }
@@ -159,7 +169,7 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             true
         }
         Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7
-            if mac && m.command && !m.ctrl && !m.alt && !m.shift =>
+            if mods_match(Modifiers::COMMAND, m, mac) =>
         {
             let tool = match key {
                 Key::Num1 => "zoom",
@@ -173,7 +183,7 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             let _ = app.run("edit.tool", json!({"tool": tool}));
             true
         }
-        Key::Num1 | Key::Num2 | Key::Num3 if m.command && m.alt && !m.ctrl && !m.shift => {
+        Key::Num1 | Key::Num2 | Key::Num3 if mods_match(Modifiers::COMMAND | Modifiers::ALT, m, mac) => {
             let focus = match key { Key::Num1 => "commands", Key::Num2 => "clips", _ => "groups" };
             let _ = app.run("options.keyboard_focus", json!({"focus": focus}));
             true
@@ -193,6 +203,22 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
         }
         Key::E if mac && m.ctrl && !m.command && !m.alt && !m.shift => {
             crate::edit_window::zoom_toggle(app);
+            true
+        }
+        Key::P | Key::Semicolon if mac && m.ctrl && !m.command && !m.alt && !m.shift => {
+            move_selection_track(app, if key == Key::P { -1 } else { 1 });
+            true
+        }
+        Key::ArrowUp | Key::ArrowDown if plain && app.ui.window == MainWindow::Edit => {
+            let s = app.engine.session();
+            let range = s.edit.selection;
+            let at = if app.engine.transport.playing { app.engine.transport.position } else if key == Key::ArrowDown { range.start } else { range.end };
+            let (start, end) = if app.engine.transport.playing { if key == Key::ArrowDown { (at, range.end.max(at)) } else { (range.start.min(at), at) } } else { (at, at) };
+            let _ = app.run("edit.select", json!({"start": start, "end": end, "exact": true}));
+            true
+        }
+        Key::Equals | Key::Plus if mac && m.ctrl && m.alt && !m.command && m.shift => {
+            let _ = app.run("window.midi_editor", json!({}));
             true
         }
         Key::Escape if plain && app.gesture.is_none() => {
@@ -278,8 +304,8 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
             let _ = app.run("view.waveform_zoom", json!({"factor": factor}));
             true
         }
-        Key::Num0 | Key::Num4 | Key::Num5 if mods_match(Modifiers::COMMAND | Modifiers::ALT, m, mac) => {
-            let _ = app.run("clip.rating", json!({"rating": digit(key)}));
+        Key::Num0 if mods_match(Modifiers::COMMAND | Modifiers::ALT, m, mac) => {
+            crate::midi_editor::quantize_grid(app);
             true
         }
         Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 if mac && m.ctrl && !m.alt && !m.shift => {
@@ -394,14 +420,26 @@ fn commands_focus(app: &mut SoundApp, key: Key, shift: bool) -> bool {
         Key::S => "edit.trim_end_to_insertion",
         Key::D => "edit.fade_to_start",
         Key::G => "edit.fade_to_end",
-        Key::F => "edit.fades_create",
-        Key::Comma | Key::Period | Key::M | Key::Slash => {
+        Key::F => "edit.fades_apply",
+        Key::Backslash | Key::Comma | Key::Period | Key::M | Key::Slash => {
             let direction = if matches!(key, Key::Period | Key::Slash) { 1 } else { -1 };
             let _ = app.run("edit.nudge", json!({"direction": direction, "next": matches!(key, Key::M | Key::Slash)}));
             return true;
         }
         Key::Num0 => "edit.timeline_to_selection",
         Key::O => "edit.selection_to_timeline",
+        Key::Q | Key::W => {
+            let range = app.engine.session().edit.timeline_selection;
+            let at = if key == Key::Q { range.start } else { range.end };
+            let _ = app.run("view.scroll", json!({"to": at}));
+            return true;
+        }
+        Key::Y | Key::U | Key::I | Key::H | Key::J | Key::K => {
+            let edge = match key { Key::Y | Key::H => "start", Key::U | Key::J => "sync", _ => "end" };
+            let at = if matches!(key, Key::Y | Key::U | Key::I) || app.engine.transport.playing { app.engine.transport.position } else { app.engine.session().edit.selection.start };
+            let _ = app.run("edit.align_clips", json!({"edge": edge, "at": at}));
+            return true;
+        }
         Key::OpenBracket => "transport.play_selection",
         Key::CloseBracket => "edit.play_timeline",
         Key::B => "edit.separate",
