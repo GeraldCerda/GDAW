@@ -132,9 +132,11 @@ pub fn specs() -> Vec<CommandSpec> {
             has_range,
             fades_create
         ),
+        cmd!("edit.fades_apply", "Apply Fades", ["Edit", "Fades"], Some("Cmd+Ctrl+F"), "{shape?}", has_range, fades_create),
         cmd!("edit.fades_delete", "Delete", ["Edit", "Fades"], None, "{tracks?, start?, end?}", has_selection, fades_delete),
-        cmd!("edit.fade_to_start", "Fade to Start", ["Edit", "Fades"], Some("Cmd+Ctrl+D"), "{}", has_selection, |e, p| fade_to(e, p, true)),
-        cmd!("edit.fade_to_end", "Fade to End", ["Edit", "Fades"], Some("Cmd+Ctrl+G"), "{}", has_selection, |e, p| fade_to(e, p, false)),
+        cmd!("edit.fade_to_start", "Fade to Start", ["Edit", "Fades"], Some("Ctrl+D"), "{}", has_selection, |e, p| fade_to(e, p, true)),
+        cmd!("edit.fade_to_end", "Fade to End", ["Edit", "Fades"], Some("Ctrl+G"), "{}", has_selection, |e, p| fade_to(e, p, false)),
+        cmd!("edit.align_clips", "Align Selected Clips", [], None, "{edge: start|sync|end, at: samples}", has_selection, align_clips),
         cmd!("edit.nudge", "Nudge", [], Some("Plus/Minus"), "{direction: 1|-1, count?: n, next?: bool (next larger value)}", has_selection, nudge),
         cmd!(
             noundo "edit.mode",
@@ -888,6 +890,19 @@ fn fade_to(e: &mut Engine, p: &Value, to_start: bool) -> Result<Value> {
         }
     }
     Ok(json!({"fades": n}))
+}
+
+fn align_clips(e: &mut Engine, p: &Value) -> Result<Value> {
+    let ids = clip_ids_param(e, p);
+    let at = position_param(e, "edit.align_clips", p, "at")?.unwrap_or(e.session().edit.selection.start).max(0);
+    let edge = str_param(p, "edge").unwrap_or("start");
+    let s = e.session();
+    let anchor = ids.iter().filter_map(|id| s.find_clip(*id).map(|(_, clip)| clip)).filter(|clip| !clip.edit_locked && !clip.time_locked).min_by_key(|clip| clip.start);
+    let Some(anchor) = anchor else { return Ok(json!({"moved": 0})); };
+    let origin = match edge { "start" => anchor.start, "sync" => anchor.start.saturating_add(anchor.sync_point), "end" => anchor.end(), _ => return Err(bad("edit.align_clips", "unknown edge")) };
+    let delta = at.saturating_sub(origin).max(-anchor.start.max(0));
+    let moved = ops::move_clips(e.session_mut(), &ids, delta, &[]);
+    Ok(json!({"moved": moved, "by": delta}))
 }
 
 fn nudge(e: &mut Engine, p: &Value) -> Result<Value> {
