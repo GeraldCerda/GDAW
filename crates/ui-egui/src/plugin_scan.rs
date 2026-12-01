@@ -184,6 +184,18 @@ pub fn restore_empty_catalog() {
 
 pub fn run_helper(args: &[String]) -> Option<i32> {
     let format = args.first()?.as_str();
+    if format == "--gdaw-skip-vst3" {
+        let Some(name) = args.get(1) else { return Some(2); };
+        let paths = soundcraft_vst3_host::scan::find_bundles(&soundcraft_vst3_host::scan::default_search_paths());
+        let mut failed = false;
+        for path in paths.into_iter().filter(|path| path.file_name().and_then(|part| part.to_str()) == Some(name.as_str())) {
+            match remember_failure(&path, "Authorization declined by user. Retry manually to re-enable.") {
+                Ok(()) => println!("Excluded {}", path.display()),
+                Err(error) => { eprintln!("Cannot exclude {}: {error}", path.display()); failed = true; }
+            }
+        }
+        return Some(if failed { 1 } else { 0 });
+    }
     if !matches!(format, "--gdaw-scan-vst3" | "--gdaw-scan-clap") {
         return None;
     }
