@@ -32,7 +32,7 @@ fn config_dir_with(platform: Platform, env: impl Fn(&str) -> Option<OsString>) -
         Platform::Mac => env("HOME").map(|h| {
             let support = PathBuf::from(h).join("Library/Application Support");
             let current = support.join("GDAW");
-            if current.is_dir() { return current; }
+            if current.join("ui.json").is_file() { return current; }
             let previous = support.join("GDAW Test");
             if previous.is_dir() { return previous; }
             let soundcraft = support.join("SoundCraft");
