@@ -24,7 +24,8 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.clip_list_view", "Clip List", "View > Other Displays > Clip List", None),
     ("window.narrow_mix", "Narrow Mix", "View > Narrow Mix", Some("Cmd+Alt+M")),
     ("window.session_info", "Session Info", "", None),
-    ("window.recent_sessions", "Recent Sessions", "File > Recent Sessions...", None),
+    ("window.recent_sessions", "Recent Sessions", "File > Recent Sessions...", Some("Cmd+Alt+O")),
+    ("window.open_most_recent", "Open Most Recent", "File > Open Most Recent", Some("Cmd+Shift+O")),
     ("window.audio_health", "Session Audio Health", "", None),
     ("window.about", "About SoundCraft", "", None),
     ("window.close", "Close Window", "Window > Close Window", Some("Cmd+W")),
@@ -68,7 +69,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.midi_ops", "MIDI Operations", "", Some("Alt+Numpad3")),
     ("window.rtp", "MIDI Real-Time Properties", "", Some("Alt+Numpad4")),
     ("window.playback_engine", "Playback Engine", "", None),
-    ("window.preferences", "Settings", "", Some("Cmd+,")),
+    ("window.preferences", "Settings", "", None),
     ("ui.audio_device", "Audio Device", "", None),
     ("window.io_setup", "I/O Setup", "", None),
     ("window.shortcuts", "Keyboard Shortcuts", "", Some("Ctrl+Shift+K")),
@@ -172,6 +173,7 @@ const DIALOG_COMMANDS: &[&str] = &[
     "event.transpose",
     "edit.strip_silence",
     "clip.rename",
+    "clip.loop",
 ];
 
 /// Shared menu hierarchy for egui and native desktop hosts.
@@ -488,6 +490,10 @@ fn wants_dialog(id: &str) -> bool {
 
 /// Handle UI-layer commands. Returns None when `id` is not a UI command.
 pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    if id == "window.open_most_recent" {
+        let Some(path) = app.ui.recent_sessions.iter().find(|path| std::path::Path::new(path).is_file()).cloned() else { return Some(Err("No recent session is available".into())); };
+        return Some(crate::dialogs::run_or_ask(app, "session.open", json!({"path": path})));
+    }
     if id == "window.recent_sessions" {
         app.dialogs.open_for_command(&app.engine, "session.open");
         return Some(Ok(json!({"visible": true})));
