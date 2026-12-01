@@ -77,6 +77,87 @@ fn selected_indices(result: &serde_json::Value) -> Vec<usize> {
     }).unwrap_or_default()
 }
 
+fn note_grid_ticks(s: &soundcraft_model::Session, at: i64, grid: soundcraft_time::GridValue) -> i64 {
+    match grid {
+        soundcraft_time::GridValue::Note { value, dotted, triplet } => {
+            let mut ticks = if value == NoteValue::Bar { s.tempo.meter_at_tick(s.tempo.samples_to_ticks(at, s.sample_rate)).ticks_per_bar() } else { value.ticks() };
+            if dotted { ticks = ticks.saturating_mul(3) / 2; }
+            if triplet { ticks = ticks.saturating_mul(2) / 3; }
+            ticks.max(1)
+        }
+        _ => TICKS_PER_QUARTER / 4,
+    }
+}
+
+pub(crate) fn quantize_grid(app: &mut SoundApp) {
+    let s = app.engine.session();
+    let grid = note_grid_ticks(s, s.edit.selection.start, s.edit.grid);
+    let mut p = json!({"grid": grid, "strength": 100});
+    if app.ui.show_midi_editor && let Some(clip) = target_clip(app) {
+        p["clips"] = json!([clip.0]);
+        if app.midi.clip == Some(clip) && !app.midi.selected.is_empty() { p["indices"] = json!(app.midi.selected); }
+    }
+    if let Ok(result) = app.run("event.quantize", p) {
+        app.midi.selected = selected_indices(&result);
+    }
+}
+
+pub(crate) fn handle_key(app: &mut SoundApp, ctx: &egui::Context, key: egui::Key, m: egui::Modifiers, mac: bool) -> bool {
+    use egui::Key;
+    if !app.ui.show_midi_editor || app.dialogs.open.is_some() { return false; }
+    let inside = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("soundcraft-midi-body"))).zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
+    let Some(cid) = target_clip(app) else { return false; };
+    if app.midi.clip != Some(cid) { return false; }
+    let delete = matches!(key, Key::Delete | Key::Backspace) && !m.command && !m.alt && !m.ctrl && !m.shift;
+    if !inside && !(delete && !app.midi.selected.is_empty()) { return false; }
+    let s = app.engine.session();
+    let Some((_, clip)) = s.find_clip(cid) else { return false; };
+    let ClipContent::Midi { sequence } = &clip.content else { return false; };
+    let len = sequence.notes.len();
+    let nudge = note_grid_ticks(s, clip.start, if m.shift { s.edit.nudge.stepped(true) } else { s.edit.nudge });
+    if key == Key::A && m.command && !m.alt && !m.shift && !(mac && m.ctrl) {
+        app.midi.selected = (0..len).collect();
+        return true;
+    }
+    if delete {
+        if !app.midi.selected.is_empty() {
+            if app.run("midi.note_delete", json!({"clip": cid.0, "indices": app.midi.selected})).is_ok() { app.midi.selected.clear(); }
+        }
+        return true;
+    }
+    if !matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight) { return false; }
+    let dir = if matches!(key, Key::ArrowUp | Key::ArrowRight) { 1_i64 } else { -1_i64 };
+    let control = mac && m.ctrl;
+    if matches!(key, Key::ArrowLeft | Key::ArrowRight) && !m.command && !control && !m.alt {
+        if len == 0 { return true; }
+        let next = if dir > 0 { app.midi.selected.iter().max().map_or(0, |i| i.saturating_add(1).min(len - 1)) } else { app.midi.selected.iter().min().map_or(len - 1, |i| i.saturating_sub(1)) };
+        if m.shift { if !app.midi.selected.contains(&next) { app.midi.selected.push(next); app.midi.selected.sort_unstable(); } }
+        else { app.midi.selected = vec![next]; }
+        return true;
+    }
+    if app.midi.selected.is_empty() { return false; }
+    let mut p = json!({"clip": cid.0, "clips": [cid.0], "indices": app.midi.selected});
+    let command = match key {
+        Key::ArrowUp | Key::ArrowDown if m.command && !control && !m.alt => {
+            p["add"] = json!(dir * if m.shift { 15 } else { 5 });
+            "event.change_velocity"
+        }
+        Key::ArrowUp | Key::ArrowDown if !m.command && !control => {
+            p["semitones"] = json!(dir * if m.shift { 12 } else { 1 });
+            p["copy"] = json!(m.alt);
+            "midi.notes_move"
+        }
+        Key::ArrowLeft | Key::ArrowRight if !m.command && (m.alt != control) => {
+            p["edge"] = json!(if control { "start" } else { "end" });
+            p["ticks"] = json!(dir * nudge);
+            "midi.notes_trim"
+        }
+        _ => return false,
+    };
+    if let Ok(result) = app.run(command, p) { app.midi.selected = selected_indices(&result); }
+    true
+}
+
 fn resized_length(length: i64, delta: i64, grid: i64) -> i64 {
     length.saturating_add(delta).max(grid.min(length).max(1))
 }
@@ -402,50 +483,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
             None => app.midi.selected.clear(),
         }
     }
-    // Keyboard: Cmd+A select all; arrows transpose (Shift = octave) and move by the grid.
-    if ui.rect_contains_pointer(roll) && !ui.ctx().egui_wants_keyboard_input() {
-        let (all, up, down, left, right, shift) = ui.input(|i| {
-            let arrows = !i.modifiers.alt && !i.modifiers.command && !i.modifiers.ctrl;
-            (
-                i.modifiers.command && i.key_pressed(egui::Key::A),
-                arrows && i.key_pressed(egui::Key::ArrowUp),
-                arrows && i.key_pressed(egui::Key::ArrowDown),
-                arrows && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowLeft),
-                arrows && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowRight),
-                i.modifiers.shift,
-            )
-        });
-        if all {
-            app.midi.selected = (0..sequence.notes.len()).collect();
-        }
-        let semi = if up {
-            1
-        } else if down {
-            -1
-        } else {
-            0
-        } * if shift { 12 } else { 1 };
-        let ticks = if right {
-            grid_ticks
-        } else if left {
-            -grid_ticks
-        } else {
-            0
-        };
-        if (semi != 0 || ticks != 0) && !app.midi.selected.is_empty()
-            && let Ok(result) = app.run("midi.notes_move", json!({"clip": cid.0, "indices": app.midi.selected, "ticks": ticks, "semitones": semi}))
-        {
-            app.midi.selected = selected_indices(&result);
-        }
-    }
-    if !app.midi.selected.is_empty()
-        && !ui.ctx().egui_wants_keyboard_input()
-        && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
-    {
-        let _ = app.run("midi.note_delete", json!({"clip": cid.0, "indices": app.midi.selected}));
-        app.midi.selected.clear();
-    }
-    // Velocity lane.
+        // Velocity lane.
     ui.painter().rect_filled(vel, 0.0, Color32::from_rgb(28, 28, 30));
     ui.painter().text(pos2(full.min.x + 6.0, vel.center().y), Align2::LEFT_CENTER, "Velocity", regular(10.0), t.text_dim);
     let vresp = ui.interact(vel, ui.id().with(("vel", cid.0)), Sense::click_and_drag());
