@@ -166,6 +166,7 @@ impl eframe::App for App {
         self.sound.guarded(|app| app.ui(ui));
     }
     fn on_exit(&mut self) {
+        soundcraft_ui_egui::plugin_scan::cancel_active();
         self.sound.close_autosave();
         save_prefs(&self.sound.ui);
         if let Some(logger) = self.logger {
