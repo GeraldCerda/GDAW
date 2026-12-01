@@ -294,6 +294,18 @@ fn fixed(app: &mut SoundApp, key: Key, m: Modifiers, mac: bool) -> bool {
         }
         // Alt+Tab goes back (off macOS the desktop takes Alt+Tab, so Ctrl+Tab does) and Shift extends the selection.
         // Cmd+Alt+Tab is Tab to Transient, and the Mac's Control+Tab is Pro Tools' Go to Next Clip.
+        Key::Tab if mac && m.ctrl && !m.command => {
+            select_adjacent_clip(app, m.alt, m.shift);
+            true
+        }
+        Key::L | Key::Quote if mac && m.command && m.ctrl && !m.alt => {
+            select_adjacent_clip(app, key == Key::L, m.shift);
+            true
+        }
+        Key::L | Key::Quote if m.command && m.alt && m.shift && !(mac && m.ctrl) => {
+            shrink_selection(app, key == Key::L);
+            true
+        }
         Key::Tab if !(m.command && (mac || m.alt)) && !(mac && m.ctrl) => {
             let _ = app.run("edit.tab", json!({"back": m.alt || (!mac && m.ctrl), "extend": m.shift}));
             true
@@ -498,6 +510,37 @@ fn tab_clip(app: &mut SoundApp, back: bool) {
     if let Some(n) = next {
         let _ = app.run("transport.locate", json!({"at": n}));
     }
+}
+
+fn select_adjacent_clip(app: &mut SoundApp, back: bool, extend: bool) {
+    let s = app.engine.session();
+    let r = s.edit.selection;
+    let clips = s.tracks.iter().filter(|t| s.edit.selected_tracks.contains(&t.id)).flat_map(|t| t.clips().iter());
+    let next = if back {
+        clips.filter(|c| c.end() <= r.start).max_by_key(|c| (c.end(), c.start))
+    } else {
+        clips.filter(|c| c.start >= r.end).min_by_key(|c| (c.start, c.end()))
+    };
+    if let Some(c) = next {
+        let p = if extend {
+            json!({"start": r.start.min(c.start), "end": r.end.max(c.end()), "exact": true})
+        } else {
+            json!({"clips": [c.id.0]})
+        };
+        let _ = app.run("edit.select", p);
+    }
+}
+
+fn shrink_selection(app: &mut SoundApp, from_start: bool) {
+    let s = app.engine.session();
+    let r = s.edit.selection;
+    let edges = s.tracks.iter().filter(|t| s.edit.selected_tracks.contains(&t.id)).flat_map(|t| t.clips().iter().flat_map(|c| [c.start, c.end()]));
+    let (start, end) = if from_start {
+        (edges.filter(|e| *e > r.start && *e <= r.end).min().unwrap_or(r.end), r.end)
+    } else {
+        (r.start, edges.filter(|e| *e < r.end && *e >= r.start).max().unwrap_or(r.start))
+    };
+    let _ = app.run("edit.select", json!({"start": start, "end": end, "exact": true}));
 }
 
 fn digit(key: Key) -> u8 {
