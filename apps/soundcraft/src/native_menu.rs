@@ -79,9 +79,7 @@ impl NativeMenu {
     fn add_item(&mut self, app: &SoundApp, parent: &Submenu, label: &str, path: &str, command: Option<String>) -> muda::Result<()> {
         let (enabled, checked) = menus::item_state(app, path, command.as_deref());
         // egui owns keyboard shortcuts, so a key press is dispatched only once.
-        let accelerator = if command.as_deref() == Some("window.preferences") {
-            Some(muda::accelerator::Accelerator::new(Some(muda::accelerator::Modifiers::SUPER), muda::accelerator::Code::Comma))
-        } else if command.as_deref() == Some("app.quit") {
+        let accelerator = if command.as_deref() == Some("app.quit") {
             Some(muda::accelerator::Accelerator::new(Some(muda::accelerator::Modifiers::SUPER), muda::accelerator::Code::KeyQ))
         } else { None };
         let item = CheckMenuItem::new(label, enabled, checked, accelerator);
