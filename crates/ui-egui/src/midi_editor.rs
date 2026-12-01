@@ -135,7 +135,7 @@ pub(crate) fn handle_key(app: &mut SoundApp, ctx: &egui::Context, key: egui::Key
         else { app.midi.selected = vec![next]; }
         return true;
     }
-    if app.midi.selected.is_empty() { return false; }
+    if app.midi.selected.is_empty() { return true; }
     let mut p = json!({"clip": cid.0, "clips": [cid.0], "indices": app.midi.selected});
     let command = match key {
         Key::ArrowUp | Key::ArrowDown if m.command && !control && !m.alt => {
@@ -152,7 +152,7 @@ pub(crate) fn handle_key(app: &mut SoundApp, ctx: &egui::Context, key: egui::Key
             p["ticks"] = json!(dir * nudge);
             "midi.notes_trim"
         }
-        _ => return false,
+        _ => return true,
     };
     if let Ok(result) = app.run(command, p) { app.midi.selected = selected_indices(&result); }
     true
