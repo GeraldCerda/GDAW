@@ -590,6 +590,7 @@ impl SoundApp {
                     };
                 }
                 if id == "app.quit" {
+                    crate::plugin_scan::cancel_active();
                     self.quit_requested = true;
                 }
                 if id == "options.scrolling" {
@@ -1700,7 +1701,11 @@ impl SoundApp {
             ctx.request_repaint();
             return;
         }
-        if crate::devices::startup(self, ui) { return; }
+        if crate::devices::startup(self, ui) {
+            shortcuts::handle_quit(self, &ctx);
+            dialogs::show(self, &ctx);
+            return;
+        }
         crate::developer_panel::show(self, &ctx);
         if self.arrange_request {
             self.arrange_request = false;
