@@ -73,7 +73,8 @@ pub fn skip_current(format: &str) {
 pub fn cancel_active() {
     CANCEL_SCAN.store(true, std::sync::atomic::Ordering::Release);
     let mut children = active_children().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    for child in children.values_mut() { let _ = child.kill(); }
+    for child in children.values_mut() { let _ = child.kill(); let _ = child.wait(); }
+    children.clear();
 }
 
 fn progress_state() -> &'static std::sync::Mutex<ScanProgress> {
@@ -247,7 +248,7 @@ fn isolated<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<T>, St
     if let Err(error) = &result {
         if let Some(reason) = saved_failure(path) {
             let key = path.to_string_lossy();
-            if let Some(existing) = state.failures.iter_mut().find(|(saved, _)| saved.as_str() == key.as_ref()) {
+            if let Some(existing) = state.failures.iter_mut().find(|(saved, _)| saved.as_str() == &*key) {
                 existing.1 = reason;
             } else if state.failures.len() < 16_384 {
                 state.failures.push((key.into_owned(), reason));
@@ -444,7 +445,20 @@ fn inventory() -> u64 {
 
 pub fn restore_catalog() -> Option<(Vec<crate::plugin_browser::BrowserPlugin>, bool)> {
     use std::io::Read;
-    let file = std::fs::File::open(cache_dir()?.join("catalog-v2.json")).ok()?;
+    let directory = cache_dir()?;
+    let catalog = directory.join("catalog-v2.json");
+    if !catalog.is_file() && cfg!(target_os = "macos") && std::env::var_os("SOUNDCRAFT_CONFIG_DIR").is_none() {
+        if let Some(home) = std::env::var_os("HOME") {
+            let support = PathBuf::from(home).join("Library/Application Support");
+            for profile in ["GDAW Test", "GDAW", "SoundCraft"] {
+                let previous = support.join(profile).join("PluginCache").join("catalog-v2.json");
+                if previous != catalog && std::fs::metadata(&previous).is_ok_and(|m| m.len() <= 16_777_216) {
+                    if std::fs::create_dir_all(&directory).is_ok() && std::fs::copy(previous, &catalog).is_ok() { break; }
+                }
+            }
+        }
+    }
+    let file = std::fs::File::open(&catalog).ok()?;
     let mut bytes = Vec::new();
     file.take(16_777_217).read_to_end(&mut bytes).ok()?;
     if bytes.len() > 16_777_216 { return None; }
@@ -492,7 +506,7 @@ pub fn retry_failed_scan(path: &Path) {
     for format in ["--gdaw-scan-vst3", "--gdaw-scan-clap"] {
         if let Some(cache) = cache_path(path, format) { let _ = std::fs::remove_file(cache); }
     }
-    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures.retain(|(saved, _)| saved.as_str() != path.to_string_lossy().as_ref());
+    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures.retain(|(saved, _)| saved.as_str() != &*path.to_string_lossy());
 }
 
 pub fn retry_failed_scans() {
