@@ -16,16 +16,16 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "edit.copy", "Copy", ["Edit"], Some("Cmd+C"), "{tracks?, start?, end?}", has_range, |e, p| cut_copy(e, p, false, "edit.copy")),
         cmd!("edit.paste", "Paste", ["Edit"], Some("Cmd+V"), "{tracks?, at?}", has_clipboard, paste),
         cmd!("edit.clear", "Clear", ["Edit"], Some("Cmd+B"), "{tracks?, start?, end?}", has_range, clear),
-        cmd!("edit.cut_clip_gain", "Clip Gain", ["Edit", "Cut Special"], Some("Cmd+Ctrl+X"), "{}", has_range, |e, p| {
+        cmd!("edit.cut_clip_gain", "Clip Gain", ["Edit", "Cut Special"], Some("Ctrl+Shift+X"), "{}", has_range, |e, p| {
             super::edit_more::copy_clip_gain(e, p)?;
             reset_clip_gain(e, p, "edit.cut_clip_gain")
         }),
-        cmd!("edit.clear_clip_gain", "Clip Gain", ["Edit", "Clear Special"], Some("Cmd+Ctrl+B"), "{}", has_range, |e, p| reset_clip_gain(
+        cmd!("edit.clear_clip_gain", "Clip Gain", ["Edit", "Clear Special"], Some("Ctrl+Shift+B"), "{}", has_range, |e, p| reset_clip_gain(
             e,
             p,
             "edit.clear_clip_gain"
         )),
-        cmd!("edit.cut_all_automation", "All Automation", ["Edit", "Cut Special"], None, "{tracks?, start?, end?}", has_range, |e, p| {
+        cmd!("edit.cut_all_automation", "All Automation", ["Edit", "Cut Special"], Some("Alt+Shift+X"), "{tracks?, start?, end?}", has_range, |e, p| {
             super::edit_more::cut_all_automation(e, p)
         }),
         cmd!("edit.clear_all_automation", "All Automation", ["Edit", "Clear Special"], None, "{}", has_range, |e, p| clear_automation(e, p, None)),
@@ -58,30 +58,30 @@ pub fn specs() -> Vec<CommandSpec> {
             s.edit.selection.end = s.edit.selection.start;
             Ok(json!({}))
         }),
-        cmd!(noundo "edit.selection_to_timeline", "Change Timeline to Match Edit", ["Edit", "Selection"], Some("Alt+Shift+5"), "{}", always, |e, _| {
+        cmd!(noundo "edit.selection_to_timeline", "Change Timeline to Match Edit", ["Edit", "Selection"], Some("Alt+Shift+Numpad5"), "{}", always, |e, _| {
             let s = e.session_mut();
             s.edit.timeline_selection = s.edit.selection;
             Ok(json!({}))
         }),
-        cmd!(noundo "edit.timeline_to_selection", "Change Edit to Match Timeline", ["Edit", "Selection"], Some("Alt+Shift+6"), "{}", always, |e, _| {
+        cmd!(noundo "edit.timeline_to_selection", "Change Edit to Match Timeline", ["Edit", "Selection"], Some("Alt+Shift+Numpad6"), "{}", always, |e, _| {
             let s = e.session_mut();
             s.edit.selection = s.edit.timeline_selection;
             Ok(json!({}))
         }),
-        cmd!(noundo "edit.move_selection_left", "Move Edit Left", ["Edit", "Selection"], Some("Cmd+Alt+L"), "{}", always, |e, _| shift_selection(e, -1)),
-        cmd!(noundo "edit.move_selection_right", "Move Edit Right", ["Edit", "Selection"], Some("Cmd+Alt+'"), "{}", always, |e, _| shift_selection(e, 1)),
-        cmd!(noundo "edit.halve_selection", "Halve Edit", ["Edit", "Selection"], None, "{}", always, |e, _| scale_selection(e, 0.5)),
-        cmd!(noundo "edit.double_selection", "Double Edit", ["Edit", "Selection"], None, "{}", always, |e, _| scale_selection(e, 2.0)),
+        cmd!(noundo "edit.move_selection_left", "Move Edit Left", ["Edit", "Selection"], Some("Cmd+Ctrl+Alt+L"), "{}", always, |e, _| shift_selection(e, -1)),
+        cmd!(noundo "edit.move_selection_right", "Move Edit Right", ["Edit", "Selection"], Some("Cmd+Ctrl+Alt+'"), "{}", always, |e, _| shift_selection(e, 1)),
+        cmd!(noundo "edit.halve_selection", "Halve Edit", ["Edit", "Selection"], Some("Cmd+Ctrl+Alt+Shift+L"), "{}", always, |e, _| scale_selection(e, 0.5)),
+        cmd!(noundo "edit.double_selection", "Double Edit", ["Edit", "Selection"], Some("Cmd+Ctrl+Alt+Shift+'"), "{}", always, |e, _| scale_selection(e, 2.0)),
         cmd!(noundo "edit.extend_selection_up", "Extend Edit Up", ["Edit", "Selection"], Some("Ctrl+Shift+P"), "{}", has_tracks, |e, _| extend_tracks(e, -1)),
         cmd!(noundo "edit.extend_selection_down", "Extend Edit Down", ["Edit", "Selection"], Some("Ctrl+Shift+;"), "{}", has_tracks, |e, _| extend_tracks(e, 1)),
-        cmd!(noundo "edit.remove_selection_top", "Remove Edit from Top", ["Edit", "Selection"], None, "{}", has_tracks, |e, _| {
+        cmd!(noundo "edit.remove_selection_top", "Remove Edit from Top", ["Edit", "Selection"], Some("Ctrl+Alt+P"), "{}", has_tracks, |e, _| {
             let s = e.session_mut();
             if !s.edit.selected_tracks.is_empty() {
                 s.edit.selected_tracks.remove(0);
             }
             Ok(json!({}))
         }),
-        cmd!(noundo "edit.remove_selection_bottom", "Remove Edit from Bottom", ["Edit", "Selection"], None, "{}", has_tracks, |e, _| {
+        cmd!(noundo "edit.remove_selection_bottom", "Remove Edit from Bottom", ["Edit", "Selection"], Some("Ctrl+Alt+;"), "{}", has_tracks, |e, _| {
             e.session_mut().edit.selected_tracks.pop();
             Ok(json!({}))
         }),
@@ -100,7 +100,9 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("edit.trim_end_to_insertion", "End to Insertion", ["Edit", "Trim"], Some("Alt+Shift+8"), "{tracks?, at?}", has_selection, |e, p| {
             trim_edge(e, p, false)
         }),
-        cmd!("edit.trim_to_file_boundaries", "To File Boundaries", ["Edit", "Trim"], None, "{clips?}", has_selection, trim_to_file),
+        cmd!("edit.trim_to_file_boundaries", "To File Boundaries", ["Edit", "Trim"], Some("Cmd+Ctrl+T"), "{clips?}", has_selection, trim_to_file),
+        cmd!("edit.trim_to_file_start", "To File Start", ["Edit", "Trim"], Some("Cmd+Ctrl+R"), "{clips?}", has_selection, |e, p| trim_to_file_edge(e, p, true, false)),
+        cmd!("edit.trim_to_file_end", "To File End", ["Edit", "Trim"], Some("Cmd+Ctrl+Y"), "{clips?}", has_selection, |e, p| trim_to_file_edge(e, p, false, true)),
         cmd!("edit.trim_to_fill_selection", "To Fill Selection", ["Edit", "Trim"], None, "{}", has_range, trim_to_fill),
         cmd!("edit.mute_clips", "Mute", ["Edit"], Some("Cmd+M"), "{clips?}", has_selection, mute_clips),
         cmd!(
@@ -704,6 +706,10 @@ fn trim_edge(e: &mut Engine, p: &Value, start: bool) -> Result<Value> {
 }
 
 fn trim_to_file(e: &mut Engine, p: &Value) -> Result<Value> {
+    trim_to_file_edge(e, p, true, true)
+}
+
+fn trim_to_file_edge(e: &mut Engine, p: &Value, start: bool, end: bool) -> Result<Value> {
     let ids = clip_ids_param(e, p);
     let s = e.session_mut();
     let mut n = 0;
@@ -713,8 +719,9 @@ fn trim_to_file(e: &mut Engine, p: &Value) -> Result<Value> {
         {
             let off = c.source_offset();
             let new_start = c.start - off;
-            c.trim_start_to(new_start.max(lo));
-            c.trim_end_to((new_start + frames).min(hi));
+            if c.edit_locked { continue; }
+            if start { c.trim_start_to(new_start.max(lo).max(0)); }
+            if end { c.trim_end_to(new_start.saturating_add(frames).min(hi)); }
             n += 1;
         }
     }
