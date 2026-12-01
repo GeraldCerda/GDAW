@@ -203,6 +203,23 @@ mod tests {
     }
 
     #[test]
+    fn copy_transpose_and_edge_trim_preserve_original_notes() {
+        let mut e = Engine::default();
+        let t = e.session_mut().add_track(TrackKind::Instrument, ChannelFormat::Stereo, Some("Keys"));
+        let clip = e.execute("midi.new_clip", &json!({"track": t.0})).unwrap()["clip"].clone();
+        e.execute("midi.note_add", &json!({"clip": clip, "pitch": 60, "start_ticks": 120, "length_ticks": 240})).unwrap();
+        let copy = e.execute("midi.notes_move", &json!({"clip": clip, "indices": [0], "semitones": 12, "copy": true})).unwrap();
+        assert_eq!(copy["indices"], json!([1]));
+        e.execute("midi.notes_trim", &json!({"clip": clip, "indices": copy["indices"], "edge": "start", "ticks": 60})).unwrap();
+        let notes = e.execute("midi.notes", &json!({"clip": clip})).unwrap()["notes"].clone();
+        assert_eq!(notes[0]["pitch"], 60);
+        assert_eq!(notes[0]["start"], 120);
+        assert_eq!(notes[1]["pitch"], 72);
+        assert_eq!(notes[1]["start"], 180);
+        assert_eq!(notes[1]["length"], 180);
+    }
+
+    #[test]
     fn moving_notes_preserves_intervals_at_timeline_and_pitch_limits() {
         let mut e = Engine::default();
         let t = e.session_mut().add_track(TrackKind::Instrument, ChannelFormat::Stereo, Some("Keys"));
