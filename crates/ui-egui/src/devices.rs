@@ -119,7 +119,7 @@ impl Default for BrowserState {
 
 fn scan_plugins(app: &mut SoundApp, rescan: bool) {
     crate::plugin_scan::begin(rescan);
-    if rescan { app.browser.startup_scan = true; }
+    app.browser.startup_scan = false;
     app.browser.pending_formats = 0;
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -194,7 +194,7 @@ pub fn begin_startup_scan(app: &mut SoundApp) {
         let _ = sender.send(StartupCatalog { unavailable, catalog });
     }) {
         Ok(_) => app.browser.catalog_restore = Some(receiver),
-        Err(error) => { app.ui.status = format!("Cannot restore plugin cache: {error}"); scan_plugins(app, false); if app.browser.plugin_scan.is_none() { app.browser.startup_scan = false; } }
+        Err(error) => { crate::plugin_scan::restore_empty_catalog(); app.browser.plugins_loaded = true; app.browser.startup_scan = false; app.ui.status = format!("Cannot restore plugin cache: {error}. Use Rescan installed plugins when ready."); }
     }
 }
 
@@ -208,19 +208,20 @@ fn poll_startup_catalog(app: &mut SoundApp) {
                 app.browser.catalog = plugins;
                 app.browser.plugins_loaded = true;
                 refresh_available(app);
-                if unchanged {
-                    app.browser.startup_scan = false;
-                    app.ui.status = format!("{} plugins ready from cache", app.browser.plugins.len());
-                    return;
-                }
+                app.ui.status = if unchanged { format!("{} plugins ready from cache", app.browser.plugins.len()) } else { format!("{} cached plugins ready. Plugin files changed; rescan manually when needed.", app.browser.plugins.len()) };
+            } else {
+                crate::plugin_scan::restore_empty_catalog();
+                app.browser.plugins_loaded = true;
+                app.ui.status = "No saved plugin catalog. Use Rescan installed plugins to discover third-party plugins.".into();
             }
-            scan_plugins(app, false);
-            if app.browser.plugin_scan.is_none() { app.browser.startup_scan = false; }
+            app.browser.startup_scan = false;
         }
         Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
             app.browser.catalog_restore = None;
-            scan_plugins(app, false);
-            if app.browser.plugin_scan.is_none() { app.browser.startup_scan = false; }
+            crate::plugin_scan::restore_empty_catalog();
+            app.browser.plugins_loaded = true;
+            app.browser.startup_scan = false;
+            app.ui.status = "Plugin cache unavailable. Rescan manually when ready.".into();
         }
         _ => {}
     }
@@ -270,9 +271,7 @@ pub(crate) fn prepare_plugins(app: &mut SoundApp) {
     poll_plugins(app);
     let failures = app.player.as_ref().map_or_else(Vec::new, soundcraft_playback::Player::take_plugin_load_failures);
     for (plugin, reason) in failures { exclude_plugin(app, &plugin, &reason); app.ui.status = reason; }
-    if !app.browser.plugins_loaded && app.browser.plugin_scan.is_none() && app.browser.catalog_restore.is_none() && app.player.is_some() && !app.browser.startup_hold {
-        scan_plugins(app, false);
-    }
+
 }
 
 pub fn selected_track(app: &SoundApp) -> Option<TrackId> {
@@ -445,11 +444,21 @@ pub fn browser(app: &mut SoundApp, ui: &mut Ui) {
             ui.selectable_value(&mut app.browser.format, format, format.label());
         }
     });
-    if ui.add_enabled(app.browser.plugin_scan.is_none(), egui::Button::new("Rescan installed plugins")).clicked() {
+    let ready = app.browser.plugin_scan.is_none() && app.browser.catalog_restore.is_none();
+    if ui.add_enabled(ready, egui::Button::new("Rescan installed plugins")).clicked() {
         scan_plugins(app, true);
     }
+    ui.weak("Previously skipped plugins are excluded from rescans until explicitly retried.");
     if app.browser.plugin_scan.is_some() {
         ui.weak("Scanning installed plugins…");
+        for (format, path) in crate::plugin_scan::progress().current {
+            if format == "--gdaw-scan-vst3" || format == "--gdaw-scan-clap" {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy());
+                    if ui.small_button("Skip this plugin").clicked() { crate::plugin_scan::skip_current(&format); }
+                });
+            }
+        }
         ui.ctx().request_repaint_after_secs(0.05);
     }
     ui.weak("Supported: VST3, Audio Units and CLAP. AAX and VST2 are not hosted.");
@@ -462,8 +471,17 @@ pub fn browser(app: &mut SoundApp, ui: &mut Ui) {
             ui.small(reason);
         }
         let failures = crate::plugin_scan::progress().failures;
-        for (path, reason) in &failures { ui.label(std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy()); ui.small(reason); }
-        if !failures.is_empty() && ui.add_enabled(app.browser.plugin_scan.is_none(), egui::Button::new("Retry failed scans")).clicked() { crate::plugin_scan::retry_failed_scans(); scan_plugins(app, false); }
+        for (path, reason) in &failures {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy());
+                if ui.add_enabled(ready, egui::Button::new("Retry this plugin")).clicked() {
+                    crate::plugin_scan::retry_failed_scan(std::path::Path::new(path));
+                    scan_plugins(app, false);
+                }
+            });
+            ui.small(reason);
+        }
+        if !failures.is_empty() && ui.add_enabled(app.browser.plugin_scan.is_none() && app.browser.catalog_restore.is_none(), egui::Button::new("Retry failed scans")).clicked() { crate::plugin_scan::retry_failed_scans(); scan_plugins(app, false); }
         if app.browser.unavailable.is_empty() && failures.is_empty() { ui.weak("All known plugins are available."); }
         return;
     }
