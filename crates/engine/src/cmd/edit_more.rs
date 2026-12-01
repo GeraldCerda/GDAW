@@ -65,10 +65,10 @@ pub fn specs() -> Vec<CommandSpec> {
             has_range,
             |e, p| auto_copy(e, p, Lanes::Plugin, true, "edit.cut_plugin_automation")
         ),
-        cmd!(noundo "edit.copy_all_automation", "All Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?} — copies automation only (no clips)", has_range, |e, p| auto_copy(e, p, Lanes::All, false, "edit.copy_all_automation")),
+        cmd!(noundo "edit.copy_all_automation", "All Automation", ["Edit", "Copy Special"], Some("Alt+Shift+C"), "{tracks?, start?, end?} — copies automation only (no clips)", has_range, |e, p| auto_copy(e, p, Lanes::All, false, "edit.copy_all_automation")),
         cmd!(noundo "edit.copy_pan_automation", "Pan Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?}", has_range, |e, p| auto_copy(e, p, Lanes::Pan, false, "edit.copy_pan_automation")),
         cmd!(noundo "edit.copy_plugin_automation", "Plugin Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?}", has_range, |e, p| auto_copy(e, p, Lanes::Plugin, false, "edit.copy_plugin_automation")),
-        cmd!(noundo "edit.copy_clip_gain", "Clip Gain", ["Edit", "Copy Special"], None, "{tracks?, start?, end?} — copies the clip gain curve under the selection", has_range, copy_clip_gain),
+        cmd!(noundo "edit.copy_clip_gain", "Clip Gain", ["Edit", "Copy Special"], Some("Ctrl+Shift+C"), "{tracks?, start?, end?} — copies the clip gain curve under the selection", has_range, copy_clip_gain),
         cmd!(
             "edit.paste_clip_gain",
             "Paste Clip Gain",
@@ -78,12 +78,12 @@ pub fn specs() -> Vec<CommandSpec> {
             has_clip_gain_clipboard,
             paste_clip_gain
         ),
-        cmd!(noundo "edit.copy_clip_effects", "Clip Effects", ["Edit", "Copy Special"], None, "{clips?} — copies the first clip's clip-effect settings", has_selection, |e, p| clip_effects(e, p, true, false, "edit.copy_clip_effects")),
+        cmd!(noundo "edit.copy_clip_effects", "Clip Effects", ["Edit", "Copy Special"], Some("Cmd+Ctrl+Alt+C"), "{clips?} — copies the first clip's clip-effect settings", has_selection, |e, p| clip_effects(e, p, true, false, "edit.copy_clip_effects")),
         cmd!(
             "edit.cut_clip_effects",
             "Clip Effects",
             ["Edit", "Cut Special"],
-            None,
+            Some("Cmd+Ctrl+Alt+X"),
             "{clips?} — copies then removes clip-effect settings",
             has_selection,
             |e, p| clip_effects(e, p, true, true, "edit.cut_clip_effects")
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.clear_clip_effects",
             "Clip Effects",
             ["Edit", "Clear Special"],
-            None,
+            Some("Cmd+Ctrl+Alt+B"),
             "{clips?} — removes clip-effect settings (and bypass)",
             has_selection,
             |e, p| clip_effects(e, p, false, true, "edit.clear_clip_effects")
@@ -102,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.paste_merge_midi",
             "Merge MIDI",
             ["Edit", "Paste Special"],
-            None,
+            Some("Alt+M"),
             "{tracks?, at?} — merges copied MIDI notes into existing MIDI clips instead of replacing them",
             has_clipboard,
             paste_merge_midi
@@ -111,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.paste_merge_markers",
             "Merge Markers",
             ["Edit", "Paste Special"],
-            None,
+            Some("Alt+V"),
             "{at?} — adds the copied markers at the insertion point, skipping any that already exist there",
             has_marker_clipboard,
             paste_merge_markers
@@ -120,12 +120,12 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.paste_to_current_automation",
             "To Current Automation Type",
             ["Edit", "Paste Special"],
-            None,
+            Some("Cmd+Ctrl+V"),
             "{tracks?, at?, param?} — pastes copied automation into the shown lane (track view) or `param`, rescaled to its range",
             has_automation_clipboard,
             paste_to_current_automation
         ),
-        cmd!(noundo "edit.play_timeline", "Play Timeline", ["Edit", "Selection"], None, "{} — plays the timeline selection", always, |e, _| {
+        cmd!(noundo "edit.play_timeline", "Play Timeline", ["Edit", "Selection"], Some("Alt+]"), "{} — plays the timeline selection", always, |e, _| {
             let s = e.session();
             let r = if s.edit.timeline_selection.is_empty() { s.edit.selection } else { s.edit.timeline_selection };
             e.transport_requests.push(TransportRequest::PlayFrom(r.start));
@@ -135,7 +135,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.duplicate_extend",
             "Duplicate and Extend Edit",
             ["Edit", "Selection"],
-            None,
+            Some("Cmd+Ctrl+Alt+Shift+D"),
             "{tracks?, start?, end?} — duplicates the selection and extends the selection over the copy",
             has_range,
             duplicate_extend
@@ -159,7 +159,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.snap_next",
             "Next",
             ["Edit", "Snap to"],
-            None,
+            Some("Ctrl+Alt+."),
             "{clips?} — moves each clip so its end meets the start of the next clip",
             has_selection,
             |e, p| snap(e, p, true)
@@ -168,7 +168,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "edit.snap_previous",
             "Previous",
             ["Edit", "Snap to"],
-            None,
+            Some("Ctrl+Alt+,"),
             "{clips?} — moves each clip so its start meets the end of the previous clip",
             has_selection,
             |e, p| snap(e, p, false)
