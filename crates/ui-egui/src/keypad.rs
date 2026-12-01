@@ -77,6 +77,12 @@ pub fn handle(app: &mut SoundApp, context: &egui::Context) {
                 continue;
             }
         }
+        if modifiers.alt && modifiers.shift && !modifiers.command && !modifiers.ctrl {
+            if let Some(command) = match digit { Some(5) => Some("edit.selection_to_timeline"), Some(6) => Some("edit.timeline_to_selection"), _ => None } {
+                let _ = app.run(command, json!({}));
+                continue;
+            }
+        }
         if modifiers.alt && !modifiers.command && !modifiers.ctrl && !modifiers.shift {
             let command = match digit {
                 Some(1) => Some("window.time_ops"), Some(2) => Some("window.tempo_ops"), Some(3) => Some("window.midi_ops"),
