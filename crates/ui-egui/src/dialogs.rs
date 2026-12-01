@@ -123,6 +123,7 @@ impl Dialogs {
                 path: suggested_session_path(e, &home, id),
                 key: "path".into(),
             },
+            "clip.loop" => Dialog::Number { cmd: id.into(), title: "Loop Clip".into(), key: "count".into(), value: 4.0, suffix: "total repetitions".into() },
             "edit.repeat" => Dialog::Number { cmd: id.into(), title: "Repeat".into(), key: "count".into(), value: 2.0, suffix: "times".into() },
             "edit.shift" => {
                 Dialog::Number { cmd: id.into(), title: "Shift (seconds)".into(), key: "by_seconds".into(), value: 1.0, suffix: "s".into() }
@@ -564,7 +565,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                         ui.label(suffix.as_str());
                     });
                     if buttons(ui, "OK", enter) {
-                        let v = if key == "by_seconds" { json!({"by": {"seconds": value}}) } else { json!({key.as_str(): value}) };
+                        let v = if key == "by_seconds" { json!({"by": {"seconds": value}}) } else if key == "count" || key == "semitones" { json!({key.as_str(): value.round() as i64}) } else { json!({key.as_str(): value}) };
                         action = Some((cmd.clone(), v));
                     }
                 }
