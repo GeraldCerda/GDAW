@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_range,
             |e, p| auto_copy(e, p, Lanes::Plugin, true, "edit.cut_plugin_automation")
         ),
-        cmd!(noundo "edit.copy_all_automation", "All Automation", ["Edit", "Copy Special"], Some("Alt+Shift+C"), "{tracks?, start?, end?} — copies automation only (no clips)", has_range, |e, p| auto_copy(e, p, Lanes::All, false, "edit.copy_all_automation")),
+        cmd!(noundo "edit.copy_all_automation", "All Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?} — copies automation only (no clips)", has_range, |e, p| auto_copy(e, p, Lanes::All, false, "edit.copy_all_automation")),
         cmd!(noundo "edit.copy_pan_automation", "Pan Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?}", has_range, |e, p| auto_copy(e, p, Lanes::Pan, false, "edit.copy_pan_automation")),
         cmd!(noundo "edit.copy_plugin_automation", "Plugin Automation", ["Edit", "Copy Special"], None, "{tracks?, start?, end?}", has_range, |e, p| auto_copy(e, p, Lanes::Plugin, false, "edit.copy_plugin_automation")),
         cmd!(noundo "edit.copy_clip_gain", "Clip Gain", ["Edit", "Copy Special"], Some("Ctrl+Shift+C"), "{tracks?, start?, end?} — copies the clip gain curve under the selection", has_range, copy_clip_gain),
