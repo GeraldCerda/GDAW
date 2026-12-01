@@ -22,7 +22,8 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("midi.note_add", "Add Note", [], None, "{clip, pitch, start_ticks, length_ticks?: 480, velocity?: 100, channel?: 0}", always, note_add),
         cmd!("midi.note_edit", "Edit Note", [], None, "{clip, index, pitch?, start_ticks?, length_ticks?, velocity?}", always, note_edit),
         cmd!("midi.note_delete", "Delete Notes", [], None, "{clip, indices: [n]}", always, note_delete),
-        cmd!("midi.notes_move", "Move Notes", [], None, "{clip, indices: [n], ticks?: 0, semitones?: 0}", always, notes_move),
+        cmd!("midi.notes_move", "Move Notes", [], None, "{clip, indices: [n], ticks?: 0, semitones?: 0, copy?: false}", always, notes_move),
+        cmd!("midi.notes_trim", "Trim Notes", [], None, "{clip, indices: [n], ticks: delta, edge: start|end}", always, notes_trim),
     ]
 }
 
@@ -132,20 +133,50 @@ fn notes_move(e: &mut Engine, p: &Value) -> Result<Value> {
     let idx: std::collections::HashSet<_> = indices(p).into_iter().collect();
     let dt = i64_or(p, "ticks", 0);
     let ds = i64_or(p, "semitones", 0);
+    let copy = bool_or(p, "copy", false);
     let seq = seq_mut(e, id, "midi.notes_move")?;
     let mut selected = seq.notes.iter().enumerate().filter(|(i, _)| idx.contains(i)).map(|(_, n)| n);
     let Some(first) = selected.next() else { return Ok(json!({"moved": 0, "indices": []})); };
     let (min_start, max_start, min_pitch, max_pitch) = selected.fold((first.start, first.start, first.pitch, first.pitch), |(lo, hi, low, high), n| (lo.min(n.start), hi.max(n.start), low.min(n.pitch), high.max(n.pitch)));
     let dt = dt.clamp(min_start.max(0).saturating_neg(), i64::MAX.saturating_sub(max_start));
     let ds = ds.clamp(-i64::from(min_pitch), 127 - i64::from(max_pitch));
+    let mut targets = idx;
+    if copy {
+        if dt == 0 && ds == 0 { return Ok(json!({"moved": 0, "indices": targets.iter().copied().collect::<Vec<_>>() })); }
+        let start = seq.notes.len();
+        let copies: Vec<_> = seq.notes.iter().copied().enumerate().filter_map(|(i, note)| targets.contains(&i).then_some(note)).collect();
+        seq.notes.extend(copies);
+        targets = (start..seq.notes.len()).collect();
+    }
     for (i, n) in seq.notes.iter_mut().enumerate() {
-        if idx.contains(&i) {
+        if targets.contains(&i) {
             n.start = n.start.saturating_add(dt).max(0);
             n.pitch = i64::from(n.pitch).saturating_add(ds).clamp(0, 127) as u8;
         }
     }
-    let selection = sort_selection(seq, &idx);
+    let selection = sort_selection(seq, &targets);
     Ok(json!({"moved": selection.len(), "indices": selection}))
+}
+
+fn notes_trim(e: &mut Engine, p: &Value) -> Result<Value> {
+    let id = clip_id(p, "midi.notes_trim")?;
+    let idx: std::collections::HashSet<_> = indices(p).into_iter().collect();
+    let ticks = i64_or(p, "ticks", 0);
+    let start = match str_param(p, "edge") { Some("start") => true, Some("end") => false, _ => return Err(bad("midi.notes_trim", "edge must be start or end")) };
+    let seq = seq_mut(e, id, "midi.notes_trim")?;
+    if idx.iter().any(|i| *i >= seq.notes.len()) { return Err(bad("midi.notes_trim", "note index out of range")); }
+    for (i, note) in seq.notes.iter_mut().enumerate() {
+        if !idx.contains(&i) { continue; }
+        if start {
+            let delta = ticks.clamp(-note.start.max(0), note.length.max(1) - 1);
+            note.start = note.start.saturating_add(delta);
+            note.length = note.length.saturating_sub(delta).max(1);
+        } else {
+            note.length = note.length.saturating_add(ticks).max(1);
+        }
+    }
+    let selected = sort_selection(seq, &idx);
+    Ok(json!({"notes": selected.len(), "indices": selected}))
 }
 
 #[cfg(test)]
