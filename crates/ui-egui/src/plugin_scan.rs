@@ -56,6 +56,25 @@ pub fn format_key(format: crate::plugin_browser::PluginFormat) -> &'static str {
 }
 
 static FORCE_SCAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CANCEL_SCAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn active_children() -> &'static std::sync::Mutex<std::collections::BTreeMap<String, std::process::Child>> {
+    static CHILDREN: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, std::process::Child>>> = std::sync::OnceLock::new();
+    CHILDREN.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+pub fn skip_current(format: &str) {
+    let mut children = active_children().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(child) = children.get_mut(format) {
+        let _ = child.kill();
+    }
+}
+
+pub fn cancel_active() {
+    CANCEL_SCAN.store(true, std::sync::atomic::Ordering::Release);
+    let mut children = active_children().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for child in children.values_mut() { let _ = child.kill(); }
+}
 
 fn progress_state() -> &'static std::sync::Mutex<ScanProgress> {
     static STATE: std::sync::OnceLock<std::sync::Mutex<ScanProgress>> = std::sync::OnceLock::new();
@@ -68,7 +87,9 @@ pub fn progress() -> ScanProgress {
 
 pub fn begin(rescan: bool) {
     FORCE_SCAN.store(rescan, std::sync::atomic::Ordering::Release);
+    CANCEL_SCAN.store(false, std::sync::atomic::Ordering::Release);
     let mut state = ScanProgress::default();
+    state.failures = saved_failures();
     for key in ["--gdaw-scan-au", "--gdaw-scan-vst3", "--gdaw-scan-clap"] { state.formats.insert(key.into(), FormatProgress::default()); }
     *progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner) = state;
 }
@@ -77,7 +98,19 @@ pub fn cache_dir() -> Option<PathBuf> {
     let root = match std::env::var_os("SOUNDCRAFT_CONFIG_DIR") {
         Some(value) if value.is_empty() => return None,
         Some(value) => PathBuf::from(value),
-        None => PathBuf::from(std::env::var_os("HOME")?).join(if cfg!(target_os = "macos") { "Library/Application Support/GDAW" } else { ".cache/gdaw" }),
+        None => {
+            let home = PathBuf::from(std::env::var_os("HOME")?);
+            if cfg!(target_os = "macos") {
+                let support = home.join("Library/Application Support");
+                let current = support.join("GDAW");
+                let previous = support.join("GDAW Test");
+                let soundcraft = support.join("SoundCraft");
+                if current.join("ui.json").is_file() { current }
+                else if previous.is_dir() { previous }
+                else if soundcraft.is_dir() { soundcraft }
+                else { current }
+            } else { home.join(".cache/gdaw") }
+        },
     };
     Some(root.join("PluginCache"))
 }
@@ -89,13 +122,63 @@ fn cache_path(path: &Path, format: &str) -> Option<PathBuf> {
     format.hash(&mut hash);
     std::env::consts::ARCH.hash(&mut hash);
     std::env::consts::OS.hash(&mut hash);
-    for candidate in [Some(path.to_path_buf()), Some(path.join("Contents/Info.plist")), soundcraft_vst3_host::scan::bundle_binary(path), soundcraft_clap_host::scan::bundle_executable(path), std::env::current_exe().ok()] .into_iter().flatten() {
+    for candidate in [Some(path.to_path_buf()), Some(path.join("Contents/Info.plist")), soundcraft_vst3_host::scan::bundle_binary(path), soundcraft_clap_host::scan::bundle_executable(path)].into_iter().flatten() {
         if let Ok(metadata) = std::fs::metadata(candidate) {
             metadata.len().hash(&mut hash);
             metadata.modified().ok().hash(&mut hash);
         }
     }
     Some(cache_dir()?.join(format!("{:016x}.json", hash.finish())))
+}
+
+fn exclusion_path(path: &Path) -> Option<PathBuf> {
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in path.to_string_lossy().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    Some(cache_dir()?.join("Skipped").join(format!("{hash:016x}.json")))
+}
+
+fn saved_failure(path: &Path) -> Option<String> {
+    let file = exclusion_path(path)?;
+    if std::fs::metadata(&file).ok()?.len() > 65_536 { return None; }
+    let (saved, reason): (String, String) = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    (saved == path.to_string_lossy()).then_some(reason)
+}
+
+fn remember_failure(path: &Path, reason: &str) -> Result<(), String> {
+    let Some(file) = exclusion_path(path) else { return Ok(()); };
+    let parent = file.parent().ok_or("Invalid plugin exclusion path")?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&(path.to_string_lossy().into_owned(), reason)).map_err(|error| error.to_string())?;
+    let staged = file.with_extension(format!("{}.partial", std::process::id()));
+    std::fs::write(&staged, bytes).map_err(|error| error.to_string())?;
+    std::fs::rename(staged, file).map_err(|error| error.to_string())
+}
+
+fn clear_failure(path: &Path) {
+    if let Some(file) = exclusion_path(path) { let _ = std::fs::remove_file(file); }
+}
+
+fn saved_failures() -> Vec<(String, String)> {
+    let Some(directory) = cache_dir().map(|dir| dir.join("Skipped")) else { return Vec::new(); };
+    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new(); };
+    let mut failures: Vec<(String, String)> = entries.flatten().take(16_384).filter_map(|entry| {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") || entry.metadata().ok()?.len() > 65_536 { return None; }
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    }).collect();
+    failures.sort();
+    failures.dedup_by(|a, b| a.0 == b.0);
+    failures
+}
+
+pub fn restore_empty_catalog() {
+    soundcraft_vst3_host::restore_catalog(Vec::new());
+    soundcraft_clap_host::restore_catalog(Vec::new());
+    soundcraft_au_host::restore_catalog(Vec::new());
+    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures = saved_failures();
 }
 
 pub fn run_helper(args: &[String]) -> Option<i32> {
@@ -159,21 +242,19 @@ fn isolated<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<T>, St
         state.current.insert(format.to_string(), path.display().to_string());
     }
     let result: Result<Vec<T>, String> = isolated_inner(path, format);
-    if let Err(error) = &result {
-        if let Some(cache) = cache_path(path, format) {
-            if let Some(parent) = cache.parent() {
-                if std::fs::create_dir_all(parent).is_ok() {
-                    if let Ok(bytes) = serde_json::to_vec(&Result::<Vec<serde_json::Value>, String>::Err(error.clone())) {
-                        let _ = std::fs::write(cache, bytes);
-                    }
-                }
-            }
-        }
-    }
     let mut state = progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     state.current.remove(format);
     if let Err(error) = &result {
-        if state.failures.len() < 4096 { state.failures.push((path.display().to_string(), error.clone())); }
+        if let Some(reason) = saved_failure(path) {
+            let key = path.to_string_lossy();
+            if let Some(existing) = state.failures.iter_mut().find(|(saved, _)| saved.as_str() == key.as_ref()) {
+                existing.1 = reason;
+            } else if state.failures.len() < 16_384 {
+                state.failures.push((key.into_owned(), reason));
+            }
+        } else if !CANCEL_SCAN.load(std::sync::atomic::Ordering::Acquire) && state.failures.len() < 16_384 {
+            state.failures.push((path.display().to_string(), error.clone()));
+        }
     }
     result
 }
@@ -182,6 +263,8 @@ fn isolated_inner<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
+    if CANCEL_SCAN.load(std::sync::atomic::Ordering::Acquire) { return Err("Plugin scan cancelled".into()); }
+    if let Some(reason) = saved_failure(path) { return Err(reason); }
     let cache = cache_path(path, format);
     if !FORCE_SCAN.load(std::sync::atomic::Ordering::Acquire) {
         if let Some(file) = cache.as_ref().and_then(|path| std::fs::File::open(path).ok()) {
@@ -190,6 +273,8 @@ fn isolated_inner<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<
                 if let Ok(result) = serde_json::from_slice::<Result<Vec<T>, String>>(&bytes) {
                     let mut state = progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     state.cached = state.cached.saturating_add(1);
+                    drop(state);
+                    if let Err(reason) = &result { remember_failure(path, reason)?; }
                     return result;
                 }
             }
@@ -198,27 +283,46 @@ fn isolated_inner<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<
     let directory = scan_directory()?;
     let output = directory.0.join("descriptor.json");
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut child = Command::new(executable).args([format]).arg(path).arg(&output)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().map_err(|error| error.to_string())?;
+    {
+        let mut children = active_children().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if CANCEL_SCAN.load(std::sync::atomic::Ordering::Acquire) { return Err("Plugin scan cancelled".into()); }
+        if children.contains_key(format) { return Err("Another scanner is already active for this format".into()); }
+        remember_failure(path, "Previous scan was interrupted, cancelled or not authorized. Retry this plugin manually.")?;
+        let child = Command::new(executable).args([format]).arg(path).arg(&output)
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn().map_err(|error| error.to_string())?;
+        children.insert(format.to_string(), child);
+    }
     let started = Instant::now();
     loop {
+        let mut children = active_children().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(child) = children.get_mut(format) else { return Err("Plugin scanner was stopped".into()); };
         match child.try_wait() {
             Ok(Some(status)) => {
+                children.remove(format);
                 if !status.success() {
-                    return Err(format!("isolated plugin scanner exited with {status}; skipped"));
+                    let reason = format!("Plugin scan cancelled or failed ({status}); retry manually");
+                    remember_failure(path, &reason)?;
+                    return Err(reason);
                 }
                 break;
             }
-            Ok(None) if started.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if started.elapsed() < Duration::from_secs(15) && !CANCEL_SCAN.load(std::sync::atomic::Ordering::Acquire) => {
+                drop(children);
+                std::thread::sleep(Duration::from_millis(20));
+            }
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("isolated plugin scanner timed out; skipped".into());
+                children.remove(format);
+                let reason = "Plugin scan timed out or was cancelled; retry manually";
+                remember_failure(path, reason)?;
+                return Err(reason.into());
             }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                children.remove(format);
                 return Err(error.to_string());
             }
         }
@@ -230,6 +334,15 @@ fn isolated_inner<T: DeserializeOwned>(path: &Path, format: &str) -> Result<Vec<
         return Err("plugin scan metadata is too large".into());
     }
     let result = serde_json::from_slice::<Result<Vec<T>, String>>(&bytes).map_err(|error| error.to_string())?;
+    match &result {
+        Ok(descriptors) if !descriptors.is_empty() => clear_failure(path),
+        Ok(_) => {
+            let reason = "Plugin returned no usable descriptors; retry manually";
+            remember_failure(path, reason)?;
+            return Err(reason.into());
+        }
+        Err(reason) => remember_failure(path, reason)?,
+    }
     if let Some(cache) = cache {
         if let Some(parent) = cache.parent() {
             if std::fs::create_dir_all(parent).is_ok() {
@@ -335,10 +448,24 @@ pub fn restore_catalog() -> Option<(Vec<crate::plugin_browser::BrowserPlugin>, b
     let mut bytes = Vec::new();
     file.take(16_777_217).read_to_end(&mut bytes).ok()?;
     if bytes.len() > 16_777_216 { return None; }
-    let cached: CatalogCache = serde_json::from_slice(&bytes).ok()?;
+    let mut cached: CatalogCache = serde_json::from_slice(&bytes).ok()?;
     if cached.version != 2 || cached.platform != platform() { return None; }
     let unchanged = cached.inventory == inventory();
-    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures = cached.failures;
+    for (path, reason) in &cached.failures {
+        let path = Path::new(path);
+        if path.extension().is_some_and(|ext| ext == "vst3" || ext == "clap") && saved_failure(path).is_none() {
+            let _ = remember_failure(path, reason);
+        }
+    }
+    cached.vst3.retain(|plugin| saved_failure(&plugin.path).is_none() && plugin.path.exists());
+    cached.clap.retain(|plugin| saved_failure(&plugin.path).is_none() && plugin.path.exists());
+    let mut failures = saved_failures();
+    failures.extend(cached.failures);
+    failures.sort();
+    failures.dedup_by(|a, b| a.0 == b.0);
+    let valid: std::collections::HashSet<String> = cached.vst3.iter().map(|plugin| plugin.id.clone()).chain(cached.clap.iter().map(|plugin| plugin.id.clone())).chain(cached.au.iter().map(|plugin| plugin.id.clone())).collect();
+    cached.plugins.retain(|plugin| valid.contains(&plugin.id));
+    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures = failures;
     soundcraft_vst3_host::restore_catalog(cached.vst3);
     soundcraft_clap_host::restore_catalog(cached.clap);
     soundcraft_au_host::restore_catalog(cached.au);
@@ -360,12 +487,16 @@ pub fn save_catalog(plugins: &[crate::plugin_browser::BrowserPlugin]) {
     }
 }
 
-pub fn retry_failed_scans() {
-    for (path, _) in progress().failures {
-        for format in ["--gdaw-scan-vst3", "--gdaw-scan-clap"] {
-            if let Some(cache) = cache_path(Path::new(&path), format) { let _ = std::fs::remove_file(cache); }
-        }
+pub fn retry_failed_scan(path: &Path) {
+    clear_failure(path);
+    for format in ["--gdaw-scan-vst3", "--gdaw-scan-clap"] {
+        if let Some(cache) = cache_path(path, format) { let _ = std::fs::remove_file(cache); }
     }
+    progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures.retain(|(saved, _)| saved.as_str() != path.to_string_lossy().as_ref());
+}
+
+pub fn retry_failed_scans() {
+    for (path, _) in progress().failures { retry_failed_scan(Path::new(&path)); }
 }
 
 #[cfg(test)]
