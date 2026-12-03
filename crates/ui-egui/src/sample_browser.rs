@@ -26,7 +26,7 @@ struct PreviewRequest { pending: Option<(u64, String)>, stop: bool }
 
 struct PreviewWorker {
     request: Arc<(std::sync::Mutex<PreviewRequest>, std::sync::Condvar)>,
-    receiver: Receiver<(u64, String, Result<Arc<soundcraft_model::SourceAudio>, String>)>,
+    receiver: Receiver<(u64, String, Result<Arc<gdaw_model::SourceAudio>, String>)>,
     generation: u64,
 }
 
@@ -66,7 +66,7 @@ impl PreviewWorker {
     }
 }
 
-fn decode_preview(path: &str) -> Result<Arc<soundcraft_model::SourceAudio>, String> {
+fn decode_preview(path: &str) -> Result<Arc<gdaw_model::SourceAudio>, String> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|error| format!("{path}: {error}"))?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
@@ -74,8 +74,8 @@ fn decode_preview(path: &str) -> Result<Arc<soundcraft_model::SourceAudio>, Stri
     let mut bytes = Vec::new();
     file.take(134_217_729).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
     if bytes.len() > 134_217_728 { return Err("The sample changed while it was being read; try again".into()); }
-    let (_, audio) = soundcraft_audio_io::decode_preview(&bytes, Path::new(path).extension().and_then(|extension| extension.to_str()), 30).map_err(|error| error.to_string())?;
-    Ok(Arc::new(soundcraft_model::SourceAudio::new(audio)))
+    let (_, audio) = gdaw_audio_io::decode_preview(&bytes, Path::new(path).extension().and_then(|extension| extension.to_str()), 30).map_err(|error| error.to_string())?;
+    Ok(Arc::new(gdaw_model::SourceAudio::new(audio)))
 }
 
 pub struct SampleBrowser {
@@ -207,7 +207,7 @@ impl SampleBrowser {
                 };
                 if generation != worker.generation { continue; }
                 self.preview_waiting = false;
-                match result.and_then(|audio| app.player.as_ref().ok_or_else(|| "No audio output".to_string()).and_then(|player| { player.sample_preview_gain(soundcraft_dsp::db_to_gain(self.gain_db)); player.preview_sample(audio) })) {
+                match result.and_then(|audio| app.player.as_ref().ok_or_else(|| "No audio output".to_string()).and_then(|player| { player.sample_preview_gain(gdaw_dsp::db_to_gain(self.gain_db)); player.preview_sample(audio) })) {
                     Ok(()) => app.ui.status = format!("Preview: {}", Path::new(&path).file_name().unwrap_or_default().to_string_lossy()),
                     Err(error) => app.ui.status = error,
                 }
@@ -221,7 +221,7 @@ impl SampleBrowser {
     }
 
     fn import(&mut self, app: &mut SoundApp, path: &str) {
-        if crate::devices::selected_track(app).and_then(|id| app.engine.session().track(id)).is_none_or(|track| !matches!(track.kind, soundcraft_model::TrackKind::Audio | soundcraft_model::TrackKind::Instrument)) {
+        if crate::devices::selected_track(app).and_then(|id| app.engine.session().track(id)).is_none_or(|track| !matches!(track.kind, gdaw_model::TrackKind::Audio | gdaw_model::TrackKind::Instrument)) {
             if let Ok(result) = app.run("track.new", serde_json::json!({"kind": "audio", "format": "stereo", "count": 1})) {
                 if let Some(track) = result["tracks"][0].as_u64() { let _ = app.run("edit.select", serde_json::json!({"tracks": [track]})); }
             }
@@ -253,7 +253,7 @@ impl SampleBrowser {
             if ui.add_enabled(!self.selected.is_empty(), egui::Button::new("Preview")).clicked() { self.preview(app, &self.selected.clone()); }
             if ui.small_button("Stop").clicked() { if let Some(player) = &app.player { player.stop_sample_preview(); } if let Some(worker) = &mut self.preview { worker.generation = worker.generation.wrapping_add(1); self.preview_waiting = false; } }
         });
-        if ui.add(egui::Slider::new(&mut self.gain_db, -36.0..=0.0).text("Preview dB")).changed() { if let Some(player) = &app.player { player.sample_preview_gain(soundcraft_dsp::db_to_gain(self.gain_db)); } }
+        if ui.add(egui::Slider::new(&mut self.gain_db, -36.0..=0.0).text("Preview dB")).changed() { if let Some(player) = &app.player { player.sample_preview_gain(gdaw_dsp::db_to_gain(self.gain_db)); } }
         egui::ComboBox::from_id_salt("sample_location").selected_text(if self.root.is_empty() { "All locations" } else { self.root.as_str() }).show_ui(ui, |ui| {
             ui.selectable_value(&mut self.root, String::new(), "All locations");
             for root in &app.ui.sample_folders { ui.selectable_value(&mut self.root, root.clone(), root); }

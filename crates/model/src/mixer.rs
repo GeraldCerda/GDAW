@@ -451,7 +451,7 @@ pub struct DeviceControls {
 pub struct Insert {
     #[serde(default)]
     pub controls: DeviceControls,
-    /// Registry id from `soundcraft-dsp` (e.g. `eq7`, `comp`).
+    /// Registry id from `gdaw-dsp` (e.g. `eq7`, `comp`).
     pub plugin: String,
     #[serde(default, deserialize_with = "finite_params")]
     pub params: BTreeMap<String, f32>,

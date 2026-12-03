@@ -1,7 +1,7 @@
 use super::*;
 use crate::cmd;
 use serde_json::json;
-use soundcraft_model::{Insert, SourceId, TrackKind};
+use gdaw_model::{Insert, SourceId, TrackKind};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -149,7 +149,7 @@ fn effect(engine: &mut Engine, params: &Value) -> Result<Value> {
         "insert" => {
             let plugin = str_param(params, "plugin").ok_or_else(|| bad(command, "plugin required"))?;
             let info = super::clap::plugin_info(plugin).ok_or_else(|| bad(command, "unknown effect"))?;
-            if info.is_instrument || soundcraft_dsp::is_generator(plugin) {
+            if info.is_instrument || gdaw_dsp::is_generator(plugin) {
                 return Err(bad(command, "choose an audio effect for this pad"));
             }
             let mut insert = Insert::new(plugin);
@@ -193,10 +193,10 @@ fn effect(engine: &mut Engine, params: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soundcraft_audio_io::{AudioBuffer, FileFormat};
-    use soundcraft_model::{ChannelFormat, Clip};
-    use soundcraft_midi::{Note, Sequence};
-    use soundcraft_time::Range;
+    use gdaw_audio_io::{AudioBuffer, FileFormat};
+    use gdaw_model::{ChannelFormat, Clip};
+    use gdaw_midi::{Note, Sequence};
+    use gdaw_time::Range;
 
     #[test]
     fn pad_assignment_renders_saves_and_undoes_without_replacing_the_rack() {
@@ -209,7 +209,7 @@ mod tests {
         let clip = session.new_clip_id();
         let sequence = Sequence { notes: vec![Note { pitch: 36, velocity: 127, release_velocity: 64, channel: 0, start: 0, length: 480 }], ctrls: Vec::new() };
         crate::edit::place_clip(session, track, Clip::midi(clip, "Beat", 0, 4800, sequence));
-        let audio = soundcraft_mix::render_range(engine.session(), Range::new(0, 4800), 128);
+        let audio = gdaw_mix::render_range(engine.session(), Range::new(0, 4800), 128);
         assert!(audio.iter().flatten().any(|value| value.abs() > 0.1));
         let folder = std::env::temp_dir().join(format!("gdaw-pad-session-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
@@ -218,9 +218,9 @@ mod tests {
         engine.execute("session.save_as", &json!({"path": path})).unwrap();
         let mut reopened_engine = Engine::default();
         reopened_engine.execute("session.open", &json!({"path": path})).unwrap();
-        let reopened_audio = soundcraft_mix::render_range(reopened_engine.session(), Range::new(0, 4800), 128);
+        let reopened_audio = gdaw_mix::render_range(reopened_engine.session(), Range::new(0, 4800), 128);
         assert!(reopened_audio.iter().flatten().any(|value| value.abs() > 0.1));
-        let mut mixer = soundcraft_mix::MixEngine::new(48_000.0, 128);
+        let mut mixer = gdaw_mix::MixEngine::new(48_000.0, 128);
         mixer.monitor_only = true;
         mixer.audition(engine.session(), track, 36);
         let mut preview = vec![vec![0.0; 128]; 2];
@@ -240,10 +240,10 @@ mod tests {
         mixer.render(engine.session(), 0, 128, &mut preview);
         assert!(preview.iter().flatten().all(|value| value.abs() < 1e-6));
         let saved = serde_json::to_string(engine.session()).unwrap();
-        let reopened: soundcraft_model::Session = serde_json::from_str(&saved).unwrap();
+        let reopened: gdaw_model::Session = serde_json::from_str(&saved).unwrap();
         assert_eq!(reopened.track(track).unwrap().instrument.as_ref().unwrap().pad_samples.get(&36), Some(&source));
         engine.execute("mix.drum_pad_clear", &json!({"track": track.0, "note": 36})).unwrap();
-        let audio = soundcraft_mix::render_range(engine.session(), Range::new(0, 4800), 128);
+        let audio = gdaw_mix::render_range(engine.session(), Range::new(0, 4800), 128);
         assert!(audio.iter().flatten().all(|value| value.abs() < 1e-6));
         engine.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(engine.session().track(track).unwrap().instrument.as_ref().unwrap().pad_samples.get(&36), Some(&source));
@@ -256,18 +256,18 @@ mod tests {
 #[cfg(test)]
 mod kit_tests {
     use super::*;
-    use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
+    use gdaw_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
 
     #[test]
     fn kit_loading_is_one_undo_step_and_failed_replacements_restore_the_pads() {
-        let mut engine = Engine::new(crate::starter_session("Kit", soundcraft_time::SampleRate::HZ_48000));
+        let mut engine = Engine::new(crate::starter_session("Kit", gdaw_time::SampleRate::HZ_48000));
         let track = engine.session().track_by_name("MIDI 1").unwrap().id;
         let folder = std::env::temp_dir().join(format!("gdaw-kit-load-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let sample = folder.join("sample.wav");
         let audio = AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 480]] };
         let options = EncodeOptions { format: FileFormat::Wav, bit_depth: BitDepth::Int16, dither: false, bwf: None };
-        std::fs::write(&sample, soundcraft_audio_io::encode(&audio, &options).unwrap()).unwrap();
+        std::fs::write(&sample, gdaw_audio_io::encode(&audio, &options).unwrap()).unwrap();
         let before = engine.session().clone();
         let steps = engine.undo_history().len();
         engine.execute("mix.drum_kit_load", &json!({"track": track.0, "paths": [sample, sample]})).unwrap();
@@ -285,11 +285,11 @@ mod kit_tests {
 #[cfg(test)]
 mod tolerant_kit_tests {
     use super::*;
-    use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
+    use gdaw_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
 
     #[test]
     fn random_kits_skip_bad_files_and_keep_atomic_undo_and_failed_replacement_rollback() {
-        let mut engine = Engine::new(crate::starter_session("Kit", soundcraft_time::SampleRate::HZ_48000));
+        let mut engine = Engine::new(crate::starter_session("Kit", gdaw_time::SampleRate::HZ_48000));
         let track = engine.session().track_by_name("MIDI 1").unwrap().id;
         let root = std::env::temp_dir().join(format!("gdaw-tolerant-kit-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
@@ -297,7 +297,7 @@ mod tolerant_kit_tests {
         let bad = root.join("bad.wav");
         let audio = AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 480]] };
         let options = EncodeOptions { format: FileFormat::Wav, bit_depth: BitDepth::Int16, dither: false, bwf: None };
-        std::fs::write(&good, soundcraft_audio_io::encode(&audio, &options).unwrap()).unwrap();
+        std::fs::write(&good, gdaw_audio_io::encode(&audio, &options).unwrap()).unwrap();
         std::fs::write(&bad, b"unreadable sample").unwrap();
         let before = engine.session().clone();
         let steps = engine.undo_history().len();
@@ -326,8 +326,8 @@ mod tolerant_kit_tests {
 #[cfg(test)]
 mod pad_effect_tests {
     use super::*;
-    use soundcraft_audio_io::{AudioBuffer, FileFormat};
-    use soundcraft_model::ChannelFormat;
+    use gdaw_audio_io::{AudioBuffer, FileFormat};
+    use gdaw_model::ChannelFormat;
 
     fn fixture() -> (Engine, TrackId) {
         let mut engine = Engine::default();
@@ -342,7 +342,7 @@ mod pad_effect_tests {
     }
 
     fn preview(engine: &Engine, track: TrackId, note: u8) -> f32 {
-        let mut mixer = soundcraft_mix::MixEngine::new(engine.session().sample_rate.as_f64() as f32,128);
+        let mut mixer = gdaw_mix::MixEngine::new(engine.session().sample_rate.as_f64() as f32,128);
         mixer.monitor_only = true;
         mixer.audition(engine.session(),track,note);
         let mut audio = vec![vec![0.0;128];2];
@@ -373,11 +373,11 @@ mod pad_effect_tests {
         let (mut engine,track) = fixture();
         engine.execute("mix.drum_pad_effect",&json!({"track":track.0,"note":36,"slot":9,"action":"insert","plugin":"gain"})).unwrap();
         engine.execute("mix.drum_pad_effect",&json!({"track":track.0,"note":36,"slot":9,"action":"param","param":"gain","value":-9.0})).unwrap();
-        let blob = soundcraft_model::b64::encode(b"pad editor state");
-        let address = soundcraft_mix::drum_pad_slot(36,9).unwrap();
+        let blob = gdaw_model::b64::encode(b"pad editor state");
+        let address = gdaw_mix::drum_pad_slot(36,9).unwrap();
         engine.execute("mix.insert_state",&json!({"track":track.0,"slot":address,"state":blob})).unwrap();
         let saved = serde_json::to_string(engine.session()).unwrap();
-        let reopened: soundcraft_model::Session = serde_json::from_str(&saved).unwrap();
+        let reopened: gdaw_model::Session = serde_json::from_str(&saved).unwrap();
         assert_eq!(reopened.track(track).unwrap().instrument,engine.session().track(track).unwrap().instrument);
         let before = engine.session().clone();
         for params in [

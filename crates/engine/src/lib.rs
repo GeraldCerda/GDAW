@@ -1,4 +1,4 @@
-//! The SoundCraft command engine.
+//! The GDAW command engine.
 //!
 //! Every user-visible action is a registered command ([`cmd::CommandSpec`]): menus, shortcuts, the
 //! CLI, the JSON control channel and MCP all dispatch the same commands by id with JSON params.
@@ -19,19 +19,19 @@ pub mod io;
 pub mod score;
 
 use serde_json::{Value, json};
-use soundcraft_model::{Clip, Session, TrackId, ZoomState};
-use soundcraft_time::Samples;
+use gdaw_model::{Clip, Session, TrackId, ZoomState};
+use gdaw_time::Samples;
 use std::cell::Cell;
 use std::sync::Arc;
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
-pub use soundcraft_model as model;
+pub use gdaw_model as model;
 
 /// Shuts the third-party plugin hosts down, running the module exit of every plugin binary they
 /// loaded. Call it at the end of `main`, once every plugin instance (mixer, player) is gone: a
 /// plugin that has been used can crash when its module exit only runs from an exit handler.
 pub fn shutdown_plugin_hosts() {
-    soundcraft_vst3_host::shutdown();
+    gdaw_vst3_host::shutdown();
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -64,7 +64,7 @@ pub enum TransportRequest {
     TogglePlay,
     Record,
     RecordArm,
-    Loop(Option<soundcraft_time::Range>),
+    Loop(Option<gdaw_time::Range>),
     Locate(Samples),
     PlaySelection,
     Pause,
@@ -88,13 +88,13 @@ pub struct TransportStatus {
 pub struct Clipboard {
     pub length: Samples,
     pub tracks: Vec<Vec<Clip>>,
-    pub automation: Vec<Vec<soundcraft_model::AutomationLane>>,
+    pub automation: Vec<Vec<gdaw_model::AutomationLane>>,
     /// Copy Special › Clip Gain: per track, (offset from the copied range start, dB) breakpoints.
     pub clip_gain: Vec<Vec<(Samples, f32)>>,
     /// Copy Special › Clip Effects: clip-effect settings (`param` → value) of the first copied clip.
     pub clip_effects: Vec<(String, f64)>,
     /// Markers inside the copied range (starts relative to it), for Paste Special › Merge Markers.
-    pub markers: Vec<soundcraft_model::MemoryLocation>,
+    pub markers: Vec<gdaw_model::MemoryLocation>,
     /// How far the copied range started after a grid line; Relative Grid pastes keep it.
     pub grid_offset: Samples,
     /// Copy Special › Automation: pasting it leaves the clips alone, in Shuffle mode too.
@@ -103,7 +103,7 @@ pub struct Clipboard {
 
 impl Clipboard {
     /// An empty clipboard for material copied from `range`.
-    pub fn of_range(s: &Session, range: soundcraft_time::Range) -> Clipboard {
+    pub fn of_range(s: &Session, range: gdaw_time::Range) -> Clipboard {
         let line = s.edit.grid.line_at_or_before(range.start, s.sample_rate, &s.tempo, s.frame_rate);
         Clipboard { length: range.len(), grid_offset: range.start.saturating_sub(line), ..Clipboard::default() }
     }
@@ -143,25 +143,25 @@ pub struct Engine {
     pub messages: Vec<String>,
     /// The edit selection (range, tracks) before the last change, for Restore Last Selection.
     /// Kept out of the document so selecting never marks the session modified.
-    pub last_selection: Option<(soundcraft_time::Range, Vec<TrackId>)>,
+    pub last_selection: Option<(gdaw_time::Range, Vec<TrackId>)>,
 }
 
-pub fn starter_session(name: impl Into<String>, sample_rate: soundcraft_time::SampleRate) -> Session {
+pub fn starter_session(name: impl Into<String>, sample_rate: gdaw_time::SampleRate) -> Session {
     let mut session = Session::new(name, sample_rate);
-    let midi = session.add_track(soundcraft_model::TrackKind::Instrument, soundcraft_model::ChannelFormat::Stereo, Some("MIDI 1"));
+    let midi = session.add_track(gdaw_model::TrackKind::Instrument, gdaw_model::ChannelFormat::Stereo, Some("MIDI 1"));
     if let Some(track) = session.track_mut(midi) {
-        track.instrument = Some(soundcraft_model::Insert::new("drum_rack"));
+        track.instrument = Some(gdaw_model::Insert::new("drum_rack"));
     }
-    let audio = session.add_track(soundcraft_model::TrackKind::Audio, soundcraft_model::ChannelFormat::Mono, Some("Audio 1"));
+    let audio = session.add_track(gdaw_model::TrackKind::Audio, gdaw_model::ChannelFormat::Mono, Some("Audio 1"));
     if let Some(track) = session.track_mut(audio) {
-        track.mixer.input = soundcraft_model::Route::Hardware("In 1".into());
-        track.mixer.output = soundcraft_model::Route::Main;
+        track.mixer.input = gdaw_model::Route::Hardware("In 1".into());
+        track.mixer.output = gdaw_model::Route::Main;
     }
     session.edit.selected_tracks = vec![midi];
-    session.edit.grid = soundcraft_time::GridValue::Note { value: soundcraft_time::NoteValue::Eighth, dotted: false, triplet: false };
+    session.edit.grid = gdaw_time::GridValue::Note { value: gdaw_time::NoteValue::Eighth, dotted: false, triplet: false };
     session.edit.grid_lines = true;
-    session.edit.edit_mode = soundcraft_model::EditMode::Grid;
-    session.edit.main_counter = soundcraft_time::TimeFormat::BarsBeats;
+    session.edit.edit_mode = gdaw_model::EditMode::Grid;
+    session.edit.main_counter = gdaw_time::TimeFormat::BarsBeats;
     session.edit.set_flag("edit_view.inserts_ae", true);
     session.edit.set_flag("edit_view.sends_ae", true);
     session.edit.set_flag("edit_view.io", true);
@@ -364,8 +364,8 @@ impl Engine {
                     || !before.edit.values.iter().filter(|(key, _)| key.starts_with("plugin_sidechain.") || key.starts_with("plugin_output."))
                         .eq(self.doc.edit.values.iter().filter(|(key, _)| key.starts_with("plugin_sidechain.") || key.starts_with("plugin_output.")));
                 if !routes_changed { return Ok(value); }
-                let previous = soundcraft_mix::routing_diagnostics(&before);
-                if let Some((track, problem)) = soundcraft_mix::routing_diagnostics(&self.doc).into_iter().find(|issue| !previous.contains(issue)) {
+                let previous = gdaw_mix::routing_diagnostics(&before);
+                if let Some((track, problem)) = gdaw_mix::routing_diagnostics(&self.doc).into_iter().find(|issue| !previous.contains(issue)) {
                     return Err(EngineError::BadParams(id.to_string(), format!("track {}: {problem}", track.0)));
                 }
             }
@@ -496,7 +496,7 @@ mod merge_tests {
     #[test]
     fn merged_gesture_is_one_undo_step() {
         let mut e = Engine::default();
-        let t = e.session_mut().add_track(soundcraft_model::TrackKind::Audio, soundcraft_model::ChannelFormat::Mono, None);
+        let t = e.session_mut().add_track(gdaw_model::TrackKind::Audio, gdaw_model::ChannelFormat::Mono, None);
         for db in [-1.0, -2.0, -3.0, -4.0] {
             e.execute_merged("mix.volume", &json!({"track": t.0, "db": db}), "fader").unwrap();
         }
@@ -509,7 +509,7 @@ mod merge_tests {
     #[test]
     fn a_held_merge_joins_other_gestures_into_its_step() {
         let mut e = Engine::default();
-        let t = e.session_mut().add_track(soundcraft_model::TrackKind::Audio, soundcraft_model::ChannelFormat::Mono, None);
+        let t = e.session_mut().add_track(gdaw_model::TrackKind::Audio, gdaw_model::ChannelFormat::Mono, None);
         e.hold_merge(Some("pass"));
         for db in [-1.0, -2.0, -3.0] {
             e.execute_merged("mix.volume", &json!({"track": t.0, "db": db}), "fader").unwrap();
@@ -524,7 +524,7 @@ mod merge_tests {
     #[test]
     fn only_a_change_to_the_document_ends_a_gesture() {
         let mut e = Engine::default();
-        let t = e.session_mut().add_track(soundcraft_model::TrackKind::Audio, soundcraft_model::ChannelFormat::Mono, None);
+        let t = e.session_mut().add_track(gdaw_model::TrackKind::Audio, gdaw_model::ChannelFormat::Mono, None);
         e.execute_merged("mix.volume", &json!({"track": t.0, "db": -1.0}), "fader").unwrap();
         e.execute("transport.stop", &json!({})).unwrap();
         e.execute_merged("mix.volume", &json!({"track": t.0, "db": -2.0}), "fader").unwrap();

@@ -5,7 +5,7 @@ use crate::plugin_browser::{BrowserPlugin, PluginFormat, PluginGrouping};
 use crate::{SoundApp, theme::Tokens};
 use egui::{Sense, Ui, vec2};
 use serde_json::{Value, json};
-use soundcraft_model::{Insert, TrackId, TrackKind};
+use gdaw_model::{Insert, TrackId, TrackKind};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -241,7 +241,7 @@ fn save_unavailable(app: &SoundApp) {
 }
 
 pub fn exclude_plugin(app: &mut SoundApp, id: &str, reason: &str) {
-    if !soundcraft_mix::is_third_party(id) || id.len() > 4096 { return; }
+    if !gdaw_mix::is_third_party(id) || id.len() > 4096 { return; }
     if app.browser.unavailable.len() >= 4096 && !app.browser.unavailable.contains_key(id) { return; }
     app.browser.unavailable.insert(id.to_string(), reason.chars().filter(|character| !character.is_control()).take(512).collect());
     refresh_available(app);
@@ -249,9 +249,9 @@ pub fn exclude_plugin(app: &mut SoundApp, id: &str, reason: &str) {
 }
 
 pub fn retry_plugin(app: &mut SoundApp, id: &str) {
-    soundcraft_vst3_host::retry_plugin(id);
-    soundcraft_clap_host::retry_plugin(id);
-    soundcraft_au_host::retry_plugin(id);
+    gdaw_vst3_host::retry_plugin(id);
+    gdaw_clap_host::retry_plugin(id);
+    gdaw_au_host::retry_plugin(id);
     app.browser.unavailable.remove(id);
     refresh_available(app);
     save_unavailable(app);
@@ -268,7 +268,7 @@ pub fn startup(app: &mut SoundApp, ui: &mut Ui) -> bool {
 pub(crate) fn prepare_plugins(app: &mut SoundApp) {
     poll_startup_catalog(app);
     poll_plugins(app);
-    let failures = app.player.as_ref().map_or_else(Vec::new, soundcraft_playback::Player::take_plugin_load_failures);
+    let failures = app.player.as_ref().map_or_else(Vec::new, gdaw_playback::Player::take_plugin_load_failures);
     for (plugin, reason) in failures { exclude_plugin(app, &plugin, &reason); app.ui.status = reason; }
     if !app.browser.plugins_loaded && app.browser.plugin_scan.is_none() && app.browser.catalog_restore.is_none() && app.player.is_some() && !app.browser.startup_hold {
         scan_plugins(app, false);
@@ -327,7 +327,7 @@ pub fn insert_item(app: &mut SoundApp, track: TrackId, item: &BrowserItem) {
 }
 
 pub fn insert_effect_at(app: &mut SoundApp, track: TrackId, slot: usize, item: &BrowserItem) -> Result<(), String> {
-    if slot >= soundcraft_model::INSERT_SLOTS {
+    if slot >= gdaw_model::INSERT_SLOTS {
         return Err("Choose an insert slot from A to J".into());
     }
     let (plugin, params) = match item {
@@ -509,7 +509,7 @@ fn insert_before_item(app: &mut SoundApp, track: TrackId, before: usize, item: &
             (plugin, Some(preset["params"].clone()))
         }
     };
-    let mut params = json!({"track": track.0, "before": before.min(soundcraft_model::INSERT_SLOTS), "plugin": plugin});
+    let mut params = json!({"track": track.0, "before": before.min(gdaw_model::INSERT_SLOTS), "plugin": plugin});
     if let Some(values) = values { params["params"] = values; }
     let _ = app.run("mix.insert_before", params);
 }
@@ -517,7 +517,7 @@ fn insert_before_item(app: &mut SoundApp, track: TrackId, before: usize, item: &
 fn chain_drop(app: &mut SoundApp, ui: &mut Ui, track: TrackId, before: usize, response: &egui::Response) {
     if let Some(item) = response.dnd_release_payload::<BrowserItem>() { insert_before_item(app, track, before, &item); }
     if let Some(source) = response.dnd_release_payload::<InsertDrag>() {
-        let _ = app.run("mix.insert_move", json!({"track": track.0, "from_track": source.track.0, "from": source.slot, "to": before.min(soundcraft_model::INSERT_SLOTS), "placement": "before", "copy": ui.input(|input| input.modifiers.alt), "expected_plugin": source.plugin}));
+        let _ = app.run("mix.insert_move", json!({"track": track.0, "from_track": source.track.0, "from": source.slot, "to": before.min(gdaw_model::INSERT_SLOTS), "placement": "before", "copy": ui.input(|input| input.modifiers.alt), "expected_plugin": source.plugin}));
     }
 }
 
@@ -617,7 +617,7 @@ fn rack(app: &mut SoundApp, ui: &mut Ui, track: TrackId, insert: &Insert) {
     });
 }
 
-fn pad_waveform(app: &mut SoundApp, ui: &mut Ui, track: TrackId, note: u8, source: Option<soundcraft_model::SourceId>) {
+fn pad_waveform(app: &mut SoundApp, ui: &mut Ui, track: TrackId, note: u8, source: Option<gdaw_model::SourceId>) {
     let (rect, response) = ui.allocate_exact_size(vec2(320.0, 90.0), Sense::click());
     app.pad_drop_targets.push((rect, track, note));
     let painter = ui.painter_at(rect);
@@ -656,8 +656,8 @@ fn pad_waveform(app: &mut SoundApp, ui: &mut Ui, track: TrackId, note: u8, sourc
 
 pub fn chain(app: &mut SoundApp, ui: &mut Ui) { view::chain(app, ui); }
 
-fn monitor(app: &mut SoundApp, ui: &mut Ui, track: &soundcraft_model::Track) {
-    use soundcraft_model::MonitorMode;
+fn monitor(app: &mut SoundApp, ui: &mut Ui, track: &gdaw_model::Track) {
+    use gdaw_model::MonitorMode;
     let mode = track.mixer.monitor_mode.unwrap_or(if track.mixer.input_monitor { MonitorMode::In } else { MonitorMode::Off });
     ui.small("Monitor");
     ui.horizontal(|ui| {
@@ -675,7 +675,7 @@ pub(crate) fn input_meter(app: &SoundApp, ui: &mut Ui, track: TrackId) {
         .on_hover_text("Assigned physical input, before track processing. Metering does not enable software monitoring.");
 }
 
-pub(crate) fn input_route_problem(app: &SoundApp, track: &soundcraft_model::Track) -> Option<String> {
+pub(crate) fn input_route_problem(app: &SoundApp, track: &gdaw_model::Track) -> Option<String> {
     let first = track.mixer.input.hardware_input_start()?;
     let channels = app.recorder.as_ref()?.channels;
     first.checked_add(track.channels()).is_none_or(|end| end > channels)
@@ -890,7 +890,7 @@ mod library_scan_tests {
 
     #[test]
     fn clearing_a_library_cancels_pending_results_and_preserves_the_session() {
-        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        let mut app = SoundApp::new(gdaw_engine::Engine::default(), None, crate::Services::default());
         let before = app.engine.session().clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -910,7 +910,7 @@ mod library_scan_tests {
     fn changing_a_library_discards_old_results_before_starting_its_scan() {
         let root = std::env::temp_dir().join(format!("gdaw-library-switch-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, crate::Services::default());
+        let mut app = SoundApp::new(gdaw_engine::Engine::default(), None, crate::Services::default());
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         app.browser.library_scan = Some(DrumLibraryScan { path: "old".into(), receiver, cancel: Arc::clone(&cancel) });
@@ -959,8 +959,8 @@ fn pad_effects(app: &mut SoundApp, ui: &mut Ui, track: TrackId, instrument: &Ins
         prepare_plugins(app);
         egui::ScrollArea::vertical().id_salt(("pad_effects",track.0,note)).max_height(190.0).show(ui, |ui| {
             let slots = instrument.pad_effects.get(&note);
-            let first_empty = (0..soundcraft_model::INSERT_SLOTS).find(|slot| slots.and_then(|slots| slots.get(*slot)).is_none_or(Option::is_none));
-            for slot in 0..soundcraft_model::INSERT_SLOTS {
+            let first_empty = (0..gdaw_model::INSERT_SLOTS).find(|slot| slots.and_then(|slots| slots.get(*slot)).is_none_or(Option::is_none));
+            for slot in 0..gdaw_model::INSERT_SLOTS {
                 let insert = slots.and_then(|slots| slots.get(slot)).and_then(Option::as_ref);
                 if insert.is_none() && first_empty != Some(slot) { continue; }
                 ui.push_id(("pad_effect",track.0,note,slot), |ui| {
@@ -983,8 +983,8 @@ fn pad_effects(app: &mut SoundApp, ui: &mut Ui, track: TrackId, instrument: &Ins
                         });
                         if let Some(insert) = insert {
                             ui.horizontal(|ui| {
-                                if soundcraft_mix::is_third_party(&insert.plugin) && ui.small_button("Open editor").clicked()
-                                    && let (Some(player), Some(address)) = (&app.player, soundcraft_mix::drum_pad_slot(note,slot))
+                                if gdaw_mix::is_third_party(&insert.plugin) && ui.small_button("Open editor").clicked()
+                                    && let (Some(player), Some(address)) = (&app.player, gdaw_mix::drum_pad_slot(note,slot))
                                     && let Err(error) = player.open_editor(track,address)
                                 { app.ui.status = error; }
                             });
@@ -992,11 +992,11 @@ fn pad_effects(app: &mut SoundApp, ui: &mut Ui, track: TrackId, instrument: &Ins
                                 egui::CollapsingHeader::new("Parameters").id_salt("parameters").show(ui, |ui| {
                                     for parameter in info.params {
                                         let mut value = insert.params.get(parameter.id).copied().unwrap_or(parameter.default);
-                                        if ui.add(egui::Slider::new(&mut value,parameter.min..=parameter.max).logarithmic(parameter.taper == soundcraft_dsp::Taper::Log).text(parameter.name)).changed() {
+                                        if ui.add(egui::Slider::new(&mut value,parameter.min..=parameter.max).logarithmic(parameter.taper == gdaw_dsp::Taper::Log).text(parameter.name)).changed() {
                                             let _ = app.engine.execute_merged("mix.drum_pad_effect",
                                                 &json!({"track":track.0,"note":note,"slot":slot,"action":"param","param":parameter.id,"value":value}),
                                                 &format!("pad-effect:{}:{note}:{slot}:{}",track.0,parameter.id));
-                                            if let (Some(player),Some(address)) = (&app.player,soundcraft_mix::drum_pad_slot(note,slot)) {
+                                            if let (Some(player),Some(address)) = (&app.player,gdaw_mix::drum_pad_slot(note,slot)) {
                                                 player.editor_set_param(track,address,parameter.id,value);
                                             }
                                         }

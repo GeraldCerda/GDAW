@@ -1,12 +1,12 @@
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use serde_json::json;
-use soundcraft_ui_egui::dialogs::Dialog;
-use soundcraft_ui_egui::{Services, SoundApp};
+use gdaw_ui_egui::dialogs::Dialog;
+use gdaw_ui_egui::{Services, SoundApp};
 
 /// The Keys track's MIDI clip in the editor with its first two notes selected, the Rename Track dialog open or not.
 fn harness(rename: bool) -> Harness<'static, SoundApp> {
-    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+    let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
     app.ui.show_midi_editor = true;
     app.run("edit.select", json!({"tracks": ["Keys"]})).unwrap();
     let keys = app.engine.session().track_by_name("Keys").unwrap().id;
@@ -64,7 +64,7 @@ fn switching_clips_clears_the_previous_note_selection_and_gesture() {
     h.state_mut().run("midi.note_add", json!({"clip": clip, "pitch": 60, "start_ticks": 0})).unwrap();
     h.state_mut().midi.selected = vec![0];
     h.state_mut().midi.band = Some(egui::pos2(10.0, 10.0));
-    h.state_mut().midi.drag = Some(soundcraft_ui_egui::midi_editor::NoteDrag {
+    h.state_mut().midi.drag = Some(gdaw_ui_egui::midi_editor::NoteDrag {
         index: 0,
         resize: false,
         start: egui::pos2(10.0, 10.0),

@@ -1,6 +1,6 @@
 use crate::{Engine, Result, EngineError};
 use serde_json::{Value, json};
-use soundcraft_model::{AutoParam, Insert, Session, Track, TrackId, TrackKind, INSERT_SLOTS};
+use gdaw_model::{AutoParam, Insert, Session, Track, TrackId, TrackKind, INSERT_SLOTS};
 
 #[derive(Clone)]
 struct Device { insert: Insert, instrument: bool, track: TrackId, slot: usize, automated: bool }
@@ -49,9 +49,9 @@ fn route_values(original: &Session, staged: &mut Session, track: TrackId, slots:
     staged.edit.values.retain(|key, _| !key.starts_with(&sidechain) && !key.starts_with(&output));
     for (slot, device) in slots.iter().enumerate() {
         let Some(device) = device else { continue };
-        if let Some(bus) = soundcraft_mix::plugin_sidechain(original, device.track, device.slot) { staged.edit.values.insert(format!("plugin_sidechain.{}.{slot}", track.0), bus.0 as f64); }
+        if let Some(bus) = gdaw_mix::plugin_sidechain(original, device.track, device.slot) { staged.edit.values.insert(format!("plugin_sidechain.{}.{slot}", track.0), bus.0 as f64); }
         for output in 1..16 {
-            if let Some(bus) = soundcraft_mix::plugin_output(original, device.track, device.slot, output) { staged.edit.values.insert(format!("plugin_output.{}.{slot}.{output}", track.0), bus.0 as f64); }
+            if let Some(bus) = gdaw_mix::plugin_output(original, device.track, device.slot, output) { staged.edit.values.insert(format!("plugin_output.{}.{slot}.{output}", track.0), bus.0 as f64); }
         }
     }
 }
@@ -128,12 +128,12 @@ mod tests {
     #[test]
     fn moving_an_effect_preserves_its_automation_and_plugin_bus_assignments() {
         let mut engine = Engine::default();
-        let track = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
-        let bus = engine.session_mut().add_bus("Key", soundcraft_model::ChannelFormat::Stereo);
+        let track = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
+        let bus = engine.session_mut().add_bus("Key", gdaw_model::ChannelFormat::Stereo);
         let mut effect = Insert::new("gain");
         effect.params.insert("gain".into(), -9.0);
         engine.session_mut().track_mut(track).unwrap().mixer.inserts[0] = Some(effect.clone());
-        let mut lane = soundcraft_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
+        let mut lane = gdaw_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
         lane.set_point(1200, -6.0);
         engine.session_mut().track_mut(track).unwrap().automation.push(lane);
         engine.session_mut().edit.values.insert(format!("plugin_sidechain.{}.0", track.0), bus.0 as f64);
@@ -142,17 +142,17 @@ mod tests {
         assert_eq!(moved.mixer.inserts[2].as_ref(), Some(&effect));
         assert!(moved.mixer.inserts[0].is_none());
         assert_eq!(moved.lane(&AutoParam::Plugin { slot: 2, param: "gain".into() }).unwrap().points[0].value, -6.0);
-        assert_eq!(soundcraft_mix::plugin_sidechain(engine.session(), track, 2), Some(bus));
-        assert_eq!(soundcraft_mix::plugin_sidechain(engine.session(), track, 0), None);
+        assert_eq!(gdaw_mix::plugin_sidechain(engine.session(), track, 2), Some(bus));
+        assert_eq!(gdaw_mix::plugin_sidechain(engine.session(), track, 0), None);
     }
 
     #[test]
     fn copying_between_tracks_keeps_the_source_and_copies_automation() {
         let mut engine = Engine::default();
-        let source = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
-        let target = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let source = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
+        let target = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         engine.session_mut().track_mut(source).unwrap().mixer.inserts[0] = Some(Insert::new("gain"));
-        let mut lane = soundcraft_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
+        let mut lane = gdaw_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
         lane.set_point(0, -12.0);
         engine.session_mut().track_mut(source).unwrap().automation.push(lane);
         engine.execute("mix.insert_move", &json!({"from_track": source.0, "track": target.0, "from": 0, "to": 1, "copy": true})).unwrap();
@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn an_invalid_copy_changes_neither_track() {
         let mut engine = Engine::default();
-        let track = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let track = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         let source = engine.session_mut().track_mut(track).unwrap();
         source.mixer.inserts[0] = Some(Insert::new("gain"));
         source.mixer.inserts[1] = Some(Insert::new("trim"));
@@ -176,11 +176,11 @@ mod tests {
     #[test]
     fn a_plugin_key_route_cannot_introduce_a_feedback_cycle() {
         let mut engine = Engine::default();
-        let track = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
-        let bus = engine.session_mut().add_bus("Loop", soundcraft_model::ChannelFormat::Stereo);
+        let track = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
+        let bus = engine.session_mut().add_bus("Loop", gdaw_model::ChannelFormat::Stereo);
         let source = engine.session_mut().track_mut(track).unwrap();
         source.mixer.inserts[0] = Some(Insert::new("gain"));
-        source.mixer.output = soundcraft_model::Route::Bus(bus);
+        source.mixer.output = gdaw_model::Route::Bus(bus);
         let before = engine.session().to_json().unwrap();
         assert!(engine.execute("mix.plugin_routing", &json!({"track": track.0, "slot": 0, "sidechain": bus.0})).is_err());
         assert_eq!(engine.session().to_json().unwrap(), before);
@@ -196,7 +196,7 @@ mod chain_insertion_tests {
     #[test]
     fn inserting_a_block_before_existing_devices_shifts_automation_and_undoes_once() {
         let mut engine = Engine::default();
-        let track = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let track = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         let mut first = Insert::new("gain");
         first.params.insert("gain".into(), -9.0);
         let mut second = Insert::new("gain");
@@ -204,7 +204,7 @@ mod chain_insertion_tests {
         let model = engine.session_mut().track_mut(track).unwrap();
         model.mixer.inserts[0] = Some(first.clone());
         model.mixer.inserts[1] = Some(second.clone());
-        let mut lane = soundcraft_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
+        let mut lane = gdaw_model::AutomationLane::new(AutoParam::Plugin { slot: 0, param: "gain".into() });
         lane.set_point(0, -9.0);
         model.automation.push(lane);
         let before = engine.session().to_json().unwrap();
@@ -221,8 +221,8 @@ mod chain_insertion_tests {
     #[test]
     fn a_cross_track_gap_drop_inserts_without_swapping_the_destination_device() {
         let mut engine = Engine::default();
-        let source = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
-        let target = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let source = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
+        let target = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         let mut effect = Insert::new("gain");
         effect.params.insert("gain".into(), -3.0);
         engine.session_mut().track_mut(source).unwrap().mixer.inserts[0] = Some(effect.clone());
@@ -237,7 +237,7 @@ mod chain_insertion_tests {
     #[test]
     fn copying_before_a_device_retains_the_source_and_reports_the_new_slot() {
         let mut engine = Engine::default();
-        let track = engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        let track = engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         engine.session_mut().track_mut(track).unwrap().mixer.inserts[0] = Some(Insert::new("gain"));
         let result = engine.execute("mix.insert_move", &json!({"track": track.0, "from": 0, "to": 1, "placement": "before", "copy": true})).unwrap();
         assert_eq!(result["slot"], 1);

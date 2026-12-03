@@ -73,7 +73,7 @@ impl PadEffects {
                 for slot in pad.slots.drain(..) { context.retire(slot); }
                 continue;
             }
-            pad.slots.resize_with(soundcraft_model::INSERT_SLOTS, || None);
+            pad.slots.resize_with(gdaw_model::INSERT_SLOTS, || None);
             for (index, slot) in pad.slots.iter_mut().enumerate() {
                 let address = drum_pad_slot(note, index).unwrap_or(INSTRUMENT_SLOT);
                 let insert = wanted.and_then(|slots| slots.get(index)).and_then(Option::as_ref);
@@ -111,7 +111,7 @@ impl PadEffects {
         }
     }
 
-    pub fn tail(&self, instrument: &soundcraft_model::Insert, note: u8) -> usize {
+    pub fn tail(&self, instrument: &gdaw_model::Insert, note: u8) -> usize {
         let Some(index) = note.checked_sub(36).map(usize::from) else { return 0 };
         let Some(pad) = self.pads.get(index) else { return 0 };
         let Some(wanted) = instrument.pad_effects.get(&note) else { return self.latency };
@@ -121,7 +121,7 @@ impl PadEffects {
         }).fold(self.latency, usize::saturating_add)
     }
 
-    pub fn process(&mut self, instrument: &mut PluginSlot, model: &soundcraft_model::Insert,
+    pub fn process(&mut self, instrument: &mut PluginSlot, model: &gdaw_model::Insert,
         transport: &Transport, output: &mut [Vec<f32>], frames: usize, failures: &mut PluginFailures)
     {
         for channel in output.iter_mut() { channel.iter_mut().take(frames).for_each(|sample| *sample = 0.0); }
@@ -166,7 +166,7 @@ mod tests {
 
     struct HostedEffect { delay: DelayLine, invalid: bool }
     impl Plugin for HostedEffect {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo { soundcraft_dsp::plugin_info("gain").unwrap() }
+        fn info(&self) -> &'static gdaw_dsp::PluginInfo { gdaw_dsp::plugin_info("gain").unwrap() }
         fn prepare(&mut self, _rate:f32, _block:usize, channels:usize) { self.delay.set(7,channels); }
         fn reset(&mut self) { self.delay.clear(); }
         fn set_param(&mut self, _name:&str, _value:f32) -> bool { true }
@@ -181,16 +181,16 @@ mod tests {
 
     fn fixture(invalid:bool) -> (Session,TrackId,MixEngine) {
         let mut session = Session::default();
-        let source = soundcraft_model::SourceId(1100);
-        session.pool.insert(source,Arc::new(SourceAudio::new(soundcraft_audio_io::AudioBuffer {
+        let source = gdaw_model::SourceId(1100);
+        session.pool.insert(source,Arc::new(SourceAudio::new(gdaw_audio_io::AudioBuffer {
             sample_rate:48_000,channels:vec![vec![0.25;4800]],
         })));
         let track = session.add_track(TrackKind::Instrument,ChannelFormat::Stereo,None);
-        let mut rack = soundcraft_model::Insert::new("drum_rack");
+        let mut rack = gdaw_model::Insert::new("drum_rack");
         rack.pad_samples.insert(36,source);
         rack.pad_samples.insert(37,source);
         let mut slots = std::array::from_fn(|_|None);
-        slots[2] = Some(soundcraft_model::Insert::new("clap:test.pad"));
+        slots[2] = Some(gdaw_model::Insert::new("clap:test.pad"));
         rack.pad_effects.insert(36,slots);
         session.track_mut(track).unwrap().instrument=Some(rack);
         let specs=instance_specs(&session);
@@ -238,10 +238,10 @@ mod tests {
     #[test]
     fn pad_addresses_are_disjoint_from_track_inserts_and_round_trip() {
         for note in 36..=51 {
-            for slot in 0..soundcraft_model::INSERT_SLOTS {
+            for slot in 0..gdaw_model::INSERT_SLOTS {
                 let address=drum_pad_slot(note,slot).unwrap();
                 assert_eq!(decode_drum_pad_slot(address),Some((note,slot)));
-                assert!(address>=soundcraft_model::INSERT_SLOTS && address!=INSTRUMENT_SLOT);
+                assert!(address>=gdaw_model::INSERT_SLOTS && address!=INSTRUMENT_SLOT);
             }
         }
         assert_eq!(decode_drum_pad_slot(INSTRUMENT_SLOT),None);

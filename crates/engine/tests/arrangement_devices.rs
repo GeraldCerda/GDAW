@@ -1,7 +1,7 @@
 use serde_json::json;
-use soundcraft_engine::{Engine, TransportRequest};
-use soundcraft_model::{ChannelFormat, Insert, MonitorMode, TrackKind};
-use soundcraft_time::Range;
+use gdaw_engine::{Engine, TransportRequest};
+use gdaw_model::{ChannelFormat, Insert, MonitorMode, TrackKind};
+use gdaw_time::Range;
 
 #[test]
 fn loop_brace_is_independent_of_selection_and_recording_protects_it() {

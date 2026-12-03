@@ -3,12 +3,12 @@
 use super::*;
 use crate::cmd;
 use serde_json::json;
-use soundcraft_model::{AutoParam, AutomationMode, INSERT_SLOTS, Insert, SEND_SLOTS, SendSlot, Session, TrackId};
+use gdaw_model::{AutoParam, AutomationMode, INSERT_SLOTS, Insert, SEND_SLOTS, SendSlot, Session, TrackId};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!("mix.routing_diagnostics", "Routing Diagnostics", ["Setup"], None, "{}", has_tracks, |e, _| {
-            Ok(json!({"issues": soundcraft_mix::routing_diagnostics(e.session()).into_iter().map(|(track, problem)| json!({"track": track.0, "problem": problem})).collect::<Vec<_>>()}))
+            Ok(json!({"issues": gdaw_mix::routing_diagnostics(e.session()).into_iter().map(|(track, problem)| json!({"track": track.0, "problem": problem})).collect::<Vec<_>>()}))
         }),
         cmd!("mix.volume", "Set Volume", [], None, "{tracks?, db: -144..12 | delta_db}", has_selection, volume),
         cmd!("mix.pan", "Set Pan", [], None, "{tracks?, pan: -1..1, index?: 0|1}", has_selection, pan),
@@ -61,15 +61,15 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         cmd!("mix.monitor_mode", "Track Monitor Mode", [], None, "{tracks?, mode: in|auto|off}", has_selection, |e, p| {
             let mode = match str_param(p, "mode") {
-                Some("in") => soundcraft_model::MonitorMode::In,
-                Some("auto") => soundcraft_model::MonitorMode::Auto,
-                Some("off") => soundcraft_model::MonitorMode::Off,
+                Some("in") => gdaw_model::MonitorMode::In,
+                Some("auto") => gdaw_model::MonitorMode::Auto,
+                Some("off") => gdaw_model::MonitorMode::Off,
                 _ => return Err(bad("mix.monitor_mode", "mode must be in, auto or off")),
             };
             let tracks = tracks_required(e, "mix.monitor_mode", p)?;
             for track in tracks { if let Some(track) = e.session_mut().track_mut(track) {
                 track.mixer.monitor_mode = Some(mode);
-                track.mixer.input_monitor = mode == soundcraft_model::MonitorMode::In;
+                track.mixer.input_monitor = mode == gdaw_model::MonitorMode::In;
             } }
             Ok(json!({"mode": mode}))
         }),
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             |s, t, v| {
                 if let Some(tr) = s.track_mut(t) {
                     tr.mixer.input_monitor = v;
-                    tr.mixer.monitor_mode = Some(if v { soundcraft_model::MonitorMode::In } else { soundcraft_model::MonitorMode::Off });
+                    tr.mixer.monitor_mode = Some(if v { gdaw_model::MonitorMode::In } else { gdaw_model::MonitorMode::Off });
                 }
             },
             |tr| tr.mixer.input_monitor
@@ -155,7 +155,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("mix.send_level", "Send Level", [], None, "{track?, slot, db?, pan?, mute?, pre_fader?}", has_selection, send_level),
         cmd!("mix.new_bus", "New Bus", [], None, "{name, format?: stereo}", always, |e, p| {
             let name = str_param(p, "name").filter(|n| !n.trim().is_empty()).ok_or_else(|| bad("mix.new_bus", "`name` required"))?.to_string();
-            let fmt = str_param(p, "format").and_then(soundcraft_model::ChannelFormat::from_id).unwrap_or(soundcraft_model::ChannelFormat::Stereo);
+            let fmt = str_param(p, "format").and_then(gdaw_model::ChannelFormat::from_id).unwrap_or(gdaw_model::ChannelFormat::Stereo);
             let id = e.session_mut().add_bus(&name, fmt);
             Ok(json!({"bus": id}))
         }),
@@ -211,7 +211,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// Apply a change to `t` and its active mix-group siblings.
-fn set_grouped(s: &mut Session, t: TrackId, attr: &str, f: impl Fn(&mut soundcraft_model::Track)) {
+fn set_grouped(s: &mut Session, t: TrackId, attr: &str, f: impl Fn(&mut gdaw_model::Track)) {
     let mut targets = vec![t];
     for g in &s.groups {
         if g.active && g.mix && g.members.contains(&t) && g.attributes.iter().any(|a| a == attr) {
@@ -229,7 +229,7 @@ fn set_grouped(s: &mut Session, t: TrackId, attr: &str, f: impl Fn(&mut soundcra
     }
 }
 
-fn toggle(e: &mut Engine, p: &Value, cmd: &str, set: fn(&mut Session, TrackId, bool), get: fn(&soundcraft_model::Track) -> bool) -> Result<Value> {
+fn toggle(e: &mut Engine, p: &Value, cmd: &str, set: fn(&mut Session, TrackId, bool), get: fn(&gdaw_model::Track) -> bool) -> Result<Value> {
     let tracks = tracks_required(e, cmd, p)?;
     let s = e.session_mut();
     let v = p.get("value").and_then(Value::as_bool).unwrap_or_else(|| !tracks.iter().all(|t| s.track(*t).is_some_and(get)));
@@ -327,11 +327,11 @@ fn plugin_routing(e: &mut Engine, p: &Value) -> Result<Value> {
     let model = e.session().track(track).ok_or_else(|| bad("mix.plugin_routing", "no track"))?;
     let insert = if model.instrument_insert_slot() == Some(slot) { model.instrument.as_ref() } else { model.mixer.inserts.get(slot).and_then(Option::as_ref) };
     if insert.is_none() { return Err(bad("mix.plugin_routing", "empty insert slot")); }
-    if p.get("sidechain").is_some() && model.kind == soundcraft_model::TrackKind::Master { return Err(bad("mix.plugin_routing", "Route a sidechain processor through an Aux track")); }
+    if p.get("sidechain").is_some() && model.kind == gdaw_model::TrackKind::Master { return Err(bad("mix.plugin_routing", "Route a sidechain processor through an Aux track")); }
     for field in ["sidechain", "target"] {
         if let Some(value) = p.get(field).filter(|value| !value.is_null()) {
             let id = value.as_u64().filter(|id| *id <= 9_007_199_254_740_991).ok_or_else(|| bad("mix.plugin_routing", "bus must be an id or null"))?;
-            if e.session().bus(soundcraft_model::BusId(id)).is_none() { return Err(bad("mix.plugin_routing", "bus does not exist")); }
+            if e.session().bus(gdaw_model::BusId(id)).is_none() { return Err(bad("mix.plugin_routing", "bus does not exist")); }
         }
     }
     let output = p.get("output").map(|output| output.as_u64().filter(|output| (1..16).contains(output)).ok_or_else(|| bad("mix.plugin_routing", "additional output must be 1..15"))).transpose()?;
@@ -550,13 +550,13 @@ fn send(e: &mut Engine, p: &Value) -> Result<Value> {
     let t = tracks_required(e, "mix.send", p)?.first().copied().ok_or_else(|| bad("mix.send", "no track"))?;
     let explicit = slot_of(p, "slot", SEND_SLOTS);
     let s = e.session_mut();
-    let bid = s.add_bus(&bus, soundcraft_model::ChannelFormat::Stereo);
+    let bid = s.add_bus(&bus, gdaw_model::ChannelFormat::Stereo);
     let tr = s.track_mut(t).ok_or_else(|| bad("mix.send", "no track"))?;
     let slot = explicit.or_else(|| tr.mixer.sends.iter().position(Option::is_none)).ok_or_else(|| bad("mix.send", "all send slots are in use"))?;
     // Re-targeting an existing send keeps its level, pan, mute and pre/post setting.
     let mut sl = match tr.mixer.sends.get(slot).cloned().flatten() {
-        Some(old) => SendSlot { target: soundcraft_model::Route::Bus(bid), ..old },
-        None => SendSlot::new(soundcraft_model::Route::Bus(bid)),
+        Some(old) => SendSlot { target: gdaw_model::Route::Bus(bid), ..old },
+        None => SendSlot::new(gdaw_model::Route::Bus(bid)),
     };
     sl.level_db = f32_or(p, "level_db", sl.level_db).clamp(-144.0, 12.0);
     sl.pre_fader = bool_or(p, "pre_fader", sl.pre_fader);
@@ -629,7 +629,7 @@ fn write_range(e: &mut Engine, p: &Value) -> Result<Value> {
 }
 
 /// The static (non-automated) value of a parameter on a track.
-pub(crate) fn current_value(tr: &soundcraft_model::Track, param: &AutoParam) -> f32 {
+pub(crate) fn current_value(tr: &gdaw_model::Track, param: &AutoParam) -> f32 {
     match param {
         AutoParam::Volume => tr.mixer.volume_db,
         AutoParam::Pan(i) => tr.mixer.pan.get(usize::from(*i)).copied().unwrap_or(0.0),
@@ -850,9 +850,9 @@ fn copy_to_send(e: &mut Engine, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soundcraft_audio_io::AudioBuffer;
-    use soundcraft_model::{ChannelFormat, Clip, SourceAudio, SourceId, TrackKind};
-    use soundcraft_time::Range;
+    use gdaw_audio_io::AudioBuffer;
+    use gdaw_model::{ChannelFormat, Clip, SourceAudio, SourceId, TrackKind};
+    use gdaw_time::Range;
     use std::sync::Arc;
 
     fn rms_db(before: &[f32], after: &[f32]) -> f32 {
@@ -878,7 +878,7 @@ mod tests {
     }
 
     fn rendered(s: &Session) -> Vec<f32> {
-        soundcraft_mix::render_range(s, Range::new(0, 8192), 1024).into_iter().next().unwrap_or_default()
+        gdaw_mix::render_range(s, Range::new(0, 8192), 1024).into_iter().next().unwrap_or_default()
     }
 
     fn convert(e: &mut Engine, t: TrackId, start: i64, end: i64) {
@@ -1018,7 +1018,7 @@ mod tests {
         e.execute("mix.send", &json!({"track": "Gtr", "slot": 0, "bus": "Delay"})).unwrap();
         let sl = e.session().tracks[0].mixer.sends[0].clone().unwrap();
         let delay = e.session().busses.iter().find(|b| b.name == "Delay").unwrap().id;
-        assert_eq!(sl.target, soundcraft_model::Route::Bus(delay));
+        assert_eq!(sl.target, gdaw_model::Route::Bus(delay));
         assert_eq!((sl.level_db, sl.pan, sl.mute, sl.pre_fader), (-9.0, 0.5, true, true));
     }
 }

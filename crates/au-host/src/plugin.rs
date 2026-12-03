@@ -1,7 +1,7 @@
-//! `AuPlugin`: a loaded Audio Unit behind the safe `soundcraft_dsp::Plugin` trait.
+//! `AuPlugin`: a loaded Audio Unit behind the safe `gdaw_dsp::Plugin` trait.
 
 use crate::ffi::Instance;
-use soundcraft_dsp::{Plugin, PluginInfo, Transport};
+use gdaw_dsp::{Plugin, PluginInfo, Transport};
 use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
 
 /// Most MIDI events queued between two blocks (extra events are dropped).
@@ -274,12 +274,12 @@ impl Plugin for AuPlugin {
         ok
     }
 
-    fn state_reader(&mut self) -> Option<Box<dyn soundcraft_dsp::PluginStateReader>> {
+    fn state_reader(&mut self) -> Option<Box<dyn gdaw_dsp::PluginStateReader>> {
         let link = self.inst.state_link();
         Some(Box::new(move || link.save_state()))
     }
 
-    fn editor(&mut self) -> Option<Box<dyn soundcraft_dsp::PluginEditor>> {
+    fn editor(&mut self) -> Option<Box<dyn gdaw_dsp::PluginEditor>> {
         Some(Box::new(AuEditor { link: self.inst.state_link(), info: self.info, ids: self.ids.clone(), values: Arc::clone(&self.host_values) }))
     }
 }
@@ -291,7 +291,7 @@ struct AuEditor {
     values: Arc<[AtomicU32]>,
 }
 
-impl soundcraft_dsp::PluginEditor for AuEditor {
+impl gdaw_dsp::PluginEditor for AuEditor {
     fn open(&mut self) -> Result<(), String> { self.link.open_editor(self.info.name)?; self.link.listen_gestures(&self.ids); Ok(()) }
     fn take_gestures(&mut self) -> Vec<(String, bool)> { self.link.take_gestures(&self.ids).into_iter().map(|(id, begin)| (id.to_string(), begin)).collect() }
     fn close(&mut self) { self.link.close_editor(); }

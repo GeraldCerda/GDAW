@@ -1,7 +1,7 @@
 //! Tracks and playlists.
 
 use crate::{AutoParam, AutomationLane, ChannelFormat, Clip, ClipId, Mixer, TrackId};
-use soundcraft_time::{Range, Samples};
+use gdaw_time::{Range, Samples};
 
 /// Track types (Track › New).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
@@ -152,7 +152,7 @@ impl TrackHeight {
     }
 }
 
-/// The default track colour palette (original, chosen for SoundCraft).
+/// The default track colour palette (original, chosen for GDAW).
 pub const TRACK_COLORS: [[u8; 3]; 16] = [
     [86, 132, 214],
     [94, 170, 214],
@@ -274,7 +274,7 @@ impl Track {
         let mut mixer = Mixer::new(format);
         if kind == TrackKind::Audio {
             mixer.input = crate::Route::Hardware("In 1".into());
-            mixer.monitor_mode = Some(crate::MonitorMode::Auto);
+            mixer.monitor_mode = None;
         }
         Track {
             id,

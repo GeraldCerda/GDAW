@@ -37,7 +37,10 @@ pub fn gains(pan: f32, law: PanLaw) -> (f32, f32) {
     let theta = (pan + 1.0) * FRAC_PI_4;
     let (l, r) = (theta.cos().max(0.0), theta.sin().max(0.0));
     // cos(pi/4) = -3.0103 dB; raise to a power to reach the requested center level.
-    let exp = law.center_db() / -3.010_3;
+    let exp = match law {
+        PanLaw::Minus3 => 1.0,
+        _ => law.center_db() / -3.010_3,
+    };
     let l = if pan <= -1.0 { 1.0 } else { l.powf(exp) };
     let r = if pan >= 1.0 { 1.0 } else { r.powf(exp) };
     (l, r)
@@ -55,7 +58,7 @@ pub struct SpeakerPos {
     pub lfe: bool,
 }
 
-/// Surround panner controls (see `soundcraft_model::SurroundPan`).
+/// Surround panner controls (see `gdaw_model::SurroundPan`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurroundParams {
     /// -1 (left) ..= 1 (right).

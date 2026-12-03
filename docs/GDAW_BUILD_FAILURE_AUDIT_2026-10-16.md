@@ -37,9 +37,9 @@ Verified source revision: `964ecaa999ad8feb17bce77c3830005ba1e4b656`.
 - Complete core/UI regressions: https://github.com/GeraldCerda/GDAW/actions/runs/38855525758
 - Packaging lint: https://github.com/GeraldCerda/GDAW/actions/runs/38854517695
 
-The desktop command was `cargo +stable build --locked --release --target aarch64-apple-darwin -p soundcraft`, with `MACOSX_DEPLOYMENT_TARGET=11.0`. Rust 1.99.1 produced a Mach-O arm64 executable. The build completed in 2m 17s with zero compiler errors and zero warnings. The executable existed and was executable; it was not launched.
+The desktop command was `cargo +stable build --locked --release --target aarch64-apple-darwin -p gdaw`, with `MACOSX_DEPLOYMENT_TARGET=11.0`. Rust 1.99.1 produced a Mach-O arm64 executable. The build completed in 2m 17s with zero compiler errors and zero warnings. The executable existed and was executable; it was not launched.
 
-The regression command was `cargo +stable test --no-fail-fast --locked --release -p soundcraft-dsp -p soundcraft-model -p soundcraft-engine -p soundcraft-mix -p soundcraft-playback -p soundcraft-ui-egui`, with `CARGO_PROFILE_RELEASE_LTO=off` for test executables only. All 819 tests passed, none failed and none were ignored, across 87 result targets. Compilation completed in 3m 28s, with zero compiler warnings or errors. All 23 failures from the original log now pass.
+The regression command was `cargo +stable test --no-fail-fast --locked --release -p gdaw-dsp -p gdaw-model -p gdaw-engine -p gdaw-mix -p gdaw-playback -p gdaw-ui-egui`, with `CARGO_PROFILE_RELEASE_LTO=off` for test executables only. All 819 tests passed, none failed and none were ignored, across 87 result targets. Compilation completed in 3m 28s, with zero compiler warnings or errors. All 23 failures from the original log now pass.
 
 The original full-LTO test compilation was cancelled before tests ran because compiling dozens of separate optimized test executables was taking excessively long. No successful result is claimed for that run. Disabling test-only link-time optimization preserves every test and assertion. The independently verified desktop application uses its normal release link settings. The tester's optional local verification command matches the tested CI configuration.
 

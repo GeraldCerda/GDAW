@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use soundcraft_audio_io::AudioBuffer;
-use soundcraft_dsp::{Plugin, PluginInfo};
-use soundcraft_mix::{MixEngine, PreparedInstance, render_bus, render_range};
-use soundcraft_model::{AutoParam, ChannelFormat, Clip, Insert, Route, SendSlot, Session, SourceAudio, SourceId, TrackId, TrackKind};
-use soundcraft_time::Range;
+use gdaw_audio_io::AudioBuffer;
+use gdaw_dsp::{Plugin, PluginInfo};
+use gdaw_mix::{MixEngine, PreparedInstance, render_bus, render_range};
+use gdaw_model::{AutoParam, ChannelFormat, Clip, Insert, Route, SendSlot, Session, SourceAudio, SourceId, TrackId, TrackKind};
+use gdaw_time::Range;
 use std::sync::Arc;
 
 fn source(samples: Vec<f32>) -> (Session, TrackId) {
@@ -44,7 +44,7 @@ fn fader_and_pan_breakpoints_are_independent_of_render_block_size() {
     let small = render_range(&session, Range::new(0, 512), 16);
     let large = render_range(&session, Range::new(0, 512), 512);
     assert_equal_audio(&small, &large);
-    let expected = 0.25 * soundcraft_dsp::db_to_gain(-12.0) * soundcraft_dsp::db_to_gain(-3.0);
+    let expected = 0.25 * gdaw_dsp::db_to_gain(-12.0) * gdaw_dsp::db_to_gain(-3.0);
     assert!((large[0][128] - expected).abs() < 1e-6);
     assert!(large[0][256].abs() < 1e-6);
     assert!((large[1][256] - 0.25).abs() < 1e-6);
@@ -85,7 +85,7 @@ fn send_level_and_mute_follow_internal_breakpoints() {
     let small = render_range(&session, Range::new(0, 512), 16);
     let large = render_range(&session, Range::new(0, 512), 512);
     assert_equal_audio(&small, &large);
-    assert!((large[1][128] - 0.25 * soundcraft_dsp::db_to_gain(-12.0)).abs() < 1e-6);
+    assert!((large[1][128] - 0.25 * gdaw_dsp::db_to_gain(-12.0)).abs() < 1e-6);
     assert_eq!(large[1][160], 0.0);
     assert!(large[1][192] > 0.0);
 }
@@ -127,7 +127,7 @@ fn serial_aux_paths_and_bus_stems_keep_the_impulse_on_the_timeline() {
 struct HardClip;
 
 impl Plugin for HardClip {
-    fn info(&self) -> &'static PluginInfo { soundcraft_dsp::plugin_info("gain").unwrap() }
+    fn info(&self) -> &'static PluginInfo { gdaw_dsp::plugin_info("gain").unwrap() }
     fn prepare(&mut self, _: f32, _: usize, _: usize) {}
     fn reset(&mut self) {}
     fn set_param(&mut self, _: &str, _: f32) -> bool { false }

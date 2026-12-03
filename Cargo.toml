@@ -13,20 +13,20 @@ repository = "https://github.com/GeraldCerda/GDAW"
 
 [workspace.dependencies]
 # internal
-soundcraft-time = { path = "crates/time" }
-soundcraft-audio-io = { path = "crates/audio-io" }
-soundcraft-midi = { path = "crates/midi" }
-soundcraft-video = { path = "crates/video" }
-soundcraft-dsp = { path = "crates/dsp" }
-soundcraft-clap-host = { path = "crates/clap-host" }
-soundcraft-vst3-host = { path = "crates/vst3-host" }
-soundcraft-au-host = { path = "crates/au-host" }
-soundcraft-model = { path = "crates/model" }
-soundcraft-mix = { path = "crates/mix" }
-soundcraft-engine = { path = "crates/engine" }
-soundcraft-playback = { path = "crates/playback" }
-soundcraft-automation = { path = "crates/automation" }
-soundcraft-ui-egui = { path = "crates/ui-egui" }
+gdaw-time = { path = "crates/time" }
+gdaw-audio-io = { path = "crates/audio-io" }
+gdaw-midi = { path = "crates/midi" }
+gdaw-video = { path = "crates/video" }
+gdaw-dsp = { path = "crates/dsp" }
+gdaw-clap-host = { path = "crates/clap-host" }
+gdaw-vst3-host = { path = "crates/vst3-host" }
+gdaw-au-host = { path = "crates/au-host" }
+gdaw-model = { path = "crates/model" }
+gdaw-mix = { path = "crates/mix" }
+gdaw-engine = { path = "crates/engine" }
+gdaw-playback = { path = "crates/playback" }
+gdaw-automation = { path = "crates/automation" }
+gdaw-ui-egui = { path = "crates/ui-egui" }
 
 # foundation
 thiserror = "2"

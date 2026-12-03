@@ -1,7 +1,7 @@
 use serde_json::json;
-use soundcraft_engine::{Engine, starter_session};
-use soundcraft_model::{ChannelFormat, Route, TrackKind};
-use soundcraft_time::{GridValue, NoteValue, SampleRate};
+use gdaw_engine::{Engine, starter_session};
+use gdaw_model::{ChannelFormat, Route, TrackKind};
+use gdaw_time::{GridValue, NoteValue, SampleRate};
 
 #[test]
 fn startup_has_a_stereo_drum_rack_and_a_mono_recording_track() {
@@ -38,7 +38,7 @@ fn startup_grid_exposes_eighth_notes_without_changing_zoom() {
     let session = starter_session("Grid", SampleRate::HZ_48000);
     assert_eq!(session.edit.grid, GridValue::Note { value: NoteValue::Eighth, dotted: false, triplet: false });
     assert!(session.edit.grid_lines);
-    assert_eq!(session.edit.edit_mode, soundcraft_model::EditMode::Grid);
+    assert_eq!(session.edit.edit_mode, gdaw_model::EditMode::Grid);
     let pixels = session.edit.grid.step_samples(0, session.sample_rate, &session.tempo, session.frame_rate) as f64 / session.edit.zoom.samples_per_px;
     assert!(pixels >= 2.0);
 }

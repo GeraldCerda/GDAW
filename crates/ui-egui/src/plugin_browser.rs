@@ -1,4 +1,4 @@
-use soundcraft_dsp::Category;
+use gdaw_dsp::Category;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -91,7 +91,7 @@ fn entry(id: &str, name: &str, developer: &str, category: Category, instrument: 
 }
 
 pub fn built_in_catalog() -> Vec<BrowserPlugin> {
-    soundcraft_dsp::plugins().iter().map(|plugin| {
+    gdaw_dsp::plugins().iter().map(|plugin| {
         entry(plugin.id, plugin.name, "GDAW", plugin.category, plugin.is_instrument, PluginFormat::BuiltIn, &[])
     }).collect()
 }
@@ -107,15 +107,15 @@ pub fn catalog(rescan: bool) -> Vec<BrowserPlugin> {
 
 pub fn catalog_format(format: PluginFormat, rescan: bool) -> Vec<BrowserPlugin> {
     let mut plugins = Vec::new();
-    let clap = if format != PluginFormat::Clap { Vec::new() } else if rescan { soundcraft_clap_host::rescan() } else { soundcraft_clap_host::cached().unwrap_or_else(soundcraft_clap_host::scan) };
+    let clap = if format != PluginFormat::Clap { Vec::new() } else if rescan { gdaw_clap_host::rescan() } else { gdaw_clap_host::cached().unwrap_or_else(gdaw_clap_host::scan) };
     for plugin in clap {
         plugins.push(entry(&plugin.id, &plugin.name, &plugin.vendor, plugin.category, plugin.is_instrument, PluginFormat::Clap, &plugin.features));
     }
-    let vst3 = if format != PluginFormat::Vst3 { Vec::new() } else if rescan { soundcraft_vst3_host::rescan() } else { soundcraft_vst3_host::cached().unwrap_or_else(soundcraft_vst3_host::scan) };
+    let vst3 = if format != PluginFormat::Vst3 { Vec::new() } else if rescan { gdaw_vst3_host::rescan() } else { gdaw_vst3_host::cached().unwrap_or_else(gdaw_vst3_host::scan) };
     for plugin in vst3 {
         plugins.push(entry(&plugin.id, &plugin.name, &plugin.vendor, plugin.category, plugin.is_instrument, PluginFormat::Vst3, &plugin.sub_categories));
     }
-    let au = if format != PluginFormat::Au { Vec::new() } else if rescan { soundcraft_au_host::rescan() } else { soundcraft_au_host::scan() };
+    let au = if format != PluginFormat::Au { Vec::new() } else if rescan { gdaw_au_host::rescan() } else { gdaw_au_host::scan() };
     for plugin in au {
         let developer = if plugin.vendor.trim().is_empty() { &plugin.manufacturer } else { &plugin.vendor };
         plugins.push(entry(&plugin.id, &plugin.name, developer, plugin.category, plugin.is_instrument, PluginFormat::Au, &[]));

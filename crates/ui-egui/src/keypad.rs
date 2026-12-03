@@ -122,7 +122,7 @@ mod tests {
     use crate::Services;
 
     fn app() -> SoundApp {
-        SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default())
+        SoundApp::new(gdaw_engine::Engine::default(), None, Services::default())
     }
 
     fn tagged(key: Key, modifiers: Modifiers) -> Event {

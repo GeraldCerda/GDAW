@@ -1,10 +1,10 @@
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use serde_json::json;
-use soundcraft_ui_egui::{MainWindow, Services, SoundApp, devices::{BrowserItem, insert_item}};
+use gdaw_ui_egui::{MainWindow, Services, SoundApp, devices::{BrowserItem, insert_item}};
 
 fn harness() -> Harness<'static, SoundApp> {
-    let engine = soundcraft_engine::Engine::new(soundcraft_engine::starter_session("G", soundcraft_engine::model::time::SampleRate::HZ_48000));
+    let engine = gdaw_engine::Engine::new(gdaw_engine::starter_session("G", gdaw_engine::model::time::SampleRate::HZ_48000));
     let app = SoundApp::new(engine, None, Services::default());
     let mut harness = Harness::builder().with_size(vec2(1600.0, 1000.0)).build_ui_state(|ui, app: &mut SoundApp| {
         app.logic(&ui.ctx().clone());
@@ -21,7 +21,7 @@ fn startup_shows_the_browser_drum_rack_and_recording_io_columns() {
     assert!(harness.state().ui.show_devices);
     assert!(harness.query_all_by_label_contains("BROWSER").count() > 0);
     assert!(harness.query_all_by_label_contains("Load").count() > 0);
-    assert!(soundcraft_ui_egui::edit_window::edit_columns(harness.state().engine.session()).iter().any(|column| column.0 == "io"));
+    assert!(gdaw_ui_egui::edit_window::edit_columns(harness.state().engine.session()).iter().any(|column| column.0 == "io"));
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn plugin_browser_exposes_developer_effect_and_format_choices() {
     assert!(harness.query_all_by_label_contains("Developer").count() > 0);
     assert!(harness.query_all_by_label_contains("Effect").count() > 0);
     assert!(harness.query_all_by_label_contains("Format").count() > 0);
-    assert_eq!(harness.state().browser.grouping, soundcraft_ui_egui::plugin_browser::PluginGrouping::Developer);
+    assert_eq!(harness.state().browser.grouping, gdaw_ui_egui::plugin_browser::PluginGrouping::Developer);
 }
 
 #[test]
@@ -86,21 +86,21 @@ fn mixer_toggle_hides_and_reopens_without_leaving_edit() {
 fn drum_library_setting_round_trips_without_loading_samples_when_unassigned() {
     let mut harness = harness();
     let before = harness.state().engine.session().clone();
-    soundcraft_ui_egui::devices::prepare_drum_library(harness.state_mut());
+    gdaw_ui_egui::devices::prepare_drum_library(harness.state_mut());
     assert_eq!(harness.state().engine.session(), &before);
     let root = std::env::temp_dir().join(format!("gdaw-empty-library-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     harness.state_mut().run("ui.drum_library", json!({"path": root.to_string_lossy()})).unwrap();
-    soundcraft_ui_egui::devices::prepare_drum_library(harness.state_mut());
+    gdaw_ui_egui::devices::prepare_drum_library(harness.state_mut());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while harness.state().browser.library_scan.is_some() {
         assert!(std::time::Instant::now() < deadline);
-        soundcraft_ui_egui::devices::prepare_drum_library(harness.state_mut());
+        gdaw_ui_egui::devices::prepare_drum_library(harness.state_mut());
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(harness.state().browser.library_files.is_empty());
     let saved = serde_json::to_value(&harness.state().ui).unwrap();
-    let restored: soundcraft_ui_egui::UiState = serde_json::from_value(saved).unwrap();
+    let restored: gdaw_ui_egui::UiState = serde_json::from_value(saved).unwrap();
     assert_eq!(restored.drum_library, root.to_string_lossy());
     std::fs::remove_dir(root).unwrap();
 }
@@ -122,8 +122,8 @@ fn explicit_effect_drops_target_the_chosen_track_and_slot_and_undo() {
     let mut harness = harness();
     for name in ["MIDI 1", "Audio 1"] {
         let track = harness.state().engine.session().track_by_name(name).unwrap().id;
-        soundcraft_ui_egui::devices::insert_effect_at(harness.state_mut(), track, 0, &BrowserItem::Plugin("compressor".into())).unwrap();
-        soundcraft_ui_egui::devices::insert_effect_at(harness.state_mut(), track, 4, &BrowserItem::Plugin("eq_7band".into())).unwrap();
+        gdaw_ui_egui::devices::insert_effect_at(harness.state_mut(), track, 0, &BrowserItem::Plugin("compressor".into())).unwrap();
+        gdaw_ui_egui::devices::insert_effect_at(harness.state_mut(), track, 4, &BrowserItem::Plugin("eq_7band".into())).unwrap();
         let inserts = &harness.state().engine.session().track(track).unwrap().mixer.inserts;
         assert_eq!(inserts[0].as_ref().unwrap().plugin, "compressor");
         assert_eq!(inserts[4].as_ref().unwrap().plugin, "eq_7band");
@@ -144,7 +144,7 @@ fn effect_slots_reject_instruments_samples_and_invalid_slots_without_replacing_a
         (0, BrowserItem::Sample("missing.wav".into())),
         (10, BrowserItem::Plugin("compressor".into())),
     ] {
-        assert!(soundcraft_ui_egui::devices::insert_effect_at(harness.state_mut(), track, slot, &item).is_err());
+        assert!(gdaw_ui_egui::devices::insert_effect_at(harness.state_mut(), track, slot, &item).is_err());
         assert_eq!(harness.state().engine.session(), &before);
     }
 }
@@ -166,7 +166,7 @@ fn old_preferences_expose_inserts_and_sends_once_and_preserve_later_view_choices
     harness.step();
     assert!(!harness.state().engine.session().edit.flag("edit_view.inserts_ae"));
     let saved = serde_json::to_value(&harness.state().ui).unwrap();
-    let restored: soundcraft_ui_egui::UiState = serde_json::from_value(saved).unwrap();
+    let restored: gdaw_ui_egui::UiState = serde_json::from_value(saved).unwrap();
     assert_eq!(restored.insert_views_revision, 1);
 }
 

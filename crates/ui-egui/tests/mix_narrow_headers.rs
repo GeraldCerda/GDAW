@@ -1,14 +1,14 @@
 use egui::{Shape, vec2};
 use serde_json::json;
-use soundcraft_ui_egui::mix_window::strip_width;
-use soundcraft_ui_egui::{Services, SoundApp};
+use gdaw_ui_egui::mix_window::strip_width;
+use gdaw_ui_egui::{Services, SoundApp};
 
 const FULL: [&str; 6] = ["INSERTS A-E", "INSERTS F-J", "SENDS A-E", "SENDS F-J", "comments", "no group"];
 const SHORT: [&str; 5] = ["I A-E", "I F-J", "S A-E", "S F-J", "nogrp"];
 
 fn painted_labels(narrow: bool) -> Vec<(String, f32, bool)> {
-    let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
-    app.ui.window = soundcraft_ui_egui::MainWindow::Mix;
+    let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
+    app.ui.window = gdaw_ui_egui::MainWindow::Mix;
     app.run("view.mix_section", json!({"section": "all"})).unwrap();
     app.ui.narrow_mix = narrow;
     let mut harness = egui_kittest::Harness::builder().with_size(vec2(1600.0, 1000.0)).build_ui_state(

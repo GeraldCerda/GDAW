@@ -89,7 +89,7 @@ fn cache_path(path: &Path, format: &str) -> Option<PathBuf> {
     format.hash(&mut hash);
     std::env::consts::ARCH.hash(&mut hash);
     std::env::consts::OS.hash(&mut hash);
-    for candidate in [Some(path.to_path_buf()), Some(path.join("Contents/Info.plist")), soundcraft_vst3_host::scan::bundle_binary(path), soundcraft_clap_host::scan::bundle_executable(path), std::env::current_exe().ok()] .into_iter().flatten() {
+    for candidate in [Some(path.to_path_buf()), Some(path.join("Contents/Info.plist")), gdaw_vst3_host::scan::bundle_binary(path), gdaw_clap_host::scan::bundle_executable(path), std::env::current_exe().ok()] .into_iter().flatten() {
         if let Ok(metadata) = std::fs::metadata(candidate) {
             metadata.len().hash(&mut hash);
             metadata.modified().ok().hash(&mut hash);
@@ -106,8 +106,8 @@ pub fn run_helper(args: &[String]) -> Option<i32> {
     let (Some(path), Some(output)) = (args.get(1), args.get(2)) else { return Some(2) };
     let path = Path::new(path);
     let response = match format {
-        "--gdaw-scan-vst3" => serde_json::to_vec(&soundcraft_vst3_host::load_bundle(path).map_err(|error| error.to_string())),
-        _ => serde_json::to_vec(&soundcraft_clap_host::load_bundle(path).map_err(|error| error.to_string())),
+        "--gdaw-scan-vst3" => serde_json::to_vec(&gdaw_vst3_host::load_bundle(path).map_err(|error| error.to_string())),
+        _ => serde_json::to_vec(&gdaw_clap_host::load_bundle(path).map_err(|error| error.to_string())),
     };
     Some(match response {
         Ok(bytes) if bytes.len() <= 4_194_304 => {
@@ -118,14 +118,14 @@ pub fn run_helper(args: &[String]) -> Option<i32> {
 }
 
 pub fn install() {
-    soundcraft_vst3_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-vst3", total, completed, current));
-    soundcraft_clap_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-clap", total, completed, current));
-    soundcraft_au_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-au", total, completed, current));
-    soundcraft_vst3_host::set_bundle_scanner(|path| {
-        isolated(path, "--gdaw-scan-vst3").map_err(|error| soundcraft_vst3_host::Vst3Error::Load(path.display().to_string(), error))
+    gdaw_vst3_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-vst3", total, completed, current));
+    gdaw_clap_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-clap", total, completed, current));
+    gdaw_au_host::set_scan_progress(|total, completed, current| report_format("--gdaw-scan-au", total, completed, current));
+    gdaw_vst3_host::set_bundle_scanner(|path| {
+        isolated(path, "--gdaw-scan-vst3").map_err(|error| gdaw_vst3_host::Vst3Error::Load(path.display().to_string(), error))
     });
-    soundcraft_clap_host::set_bundle_scanner(|path| {
-        isolated(path, "--gdaw-scan-clap").map_err(|error| soundcraft_clap_host::ClapError::Load(path.display().to_string(), error))
+    gdaw_clap_host::set_bundle_scanner(|path| {
+        isolated(path, "--gdaw-scan-clap").map_err(|error| gdaw_clap_host::ClapError::Load(path.display().to_string(), error))
     });
 }
 
@@ -289,9 +289,9 @@ struct CatalogCache {
     platform: String,
     inventory: u64,
     plugins: Vec<crate::plugin_browser::BrowserPlugin>,
-    vst3: Vec<soundcraft_vst3_host::Vst3Descriptor>,
-    clap: Vec<soundcraft_clap_host::ClapDescriptor>,
-    au: Vec<soundcraft_au_host::AuDescriptor>,
+    vst3: Vec<gdaw_vst3_host::Vst3Descriptor>,
+    clap: Vec<gdaw_clap_host::ClapDescriptor>,
+    au: Vec<gdaw_au_host::AuDescriptor>,
     #[serde(default)]
     failures: Vec<(String, String)>,
 }
@@ -300,8 +300,8 @@ fn platform() -> String { format!("{}-{}", std::env::consts::OS, std::env::const
 
 fn inventory() -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut paths = soundcraft_vst3_host::scan::find_bundles(&soundcraft_vst3_host::scan::default_search_paths());
-    paths.extend(soundcraft_clap_host::scan::find_bundles(&soundcraft_clap_host::scan::default_search_paths()));
+    let mut paths = gdaw_vst3_host::scan::find_bundles(&gdaw_vst3_host::scan::default_search_paths());
+    paths.extend(gdaw_clap_host::scan::find_bundles(&gdaw_clap_host::scan::default_search_paths()));
     let mut roots = vec![PathBuf::from("/Library/Audio/Plug-Ins/Components"), PathBuf::from("/System/Library/Components"), PathBuf::from("/System/Library/Audio/Plug-Ins/Components")];
     if let Some(home) = std::env::var_os("HOME") { roots.push(PathBuf::from(home).join("Library/Audio/Plug-Ins/Components")); }
     if cfg!(target_os = "macos") {
@@ -315,8 +315,8 @@ fn inventory() -> u64 {
     for path in paths {
         path.hash(&mut hash);
         let mut candidates = vec![path.clone(), path.join("Contents/Info.plist")];
-        candidates.extend(soundcraft_vst3_host::scan::bundle_binary(&path));
-        candidates.extend(soundcraft_clap_host::scan::bundle_executable(&path));
+        candidates.extend(gdaw_vst3_host::scan::bundle_binary(&path));
+        candidates.extend(gdaw_clap_host::scan::bundle_executable(&path));
         if path.extension().is_some_and(|extension| extension == "component") {
             if let Ok(entries) = std::fs::read_dir(path.join("Contents/MacOS")) { candidates.extend(entries.flatten().take(64).map(|entry| entry.path())); }
         }
@@ -339,9 +339,9 @@ pub fn restore_catalog() -> Option<(Vec<crate::plugin_browser::BrowserPlugin>, b
     if cached.version != 2 || cached.platform != platform() { return None; }
     let unchanged = cached.inventory == inventory();
     progress_state().lock().unwrap_or_else(std::sync::PoisonError::into_inner).failures = cached.failures;
-    soundcraft_vst3_host::restore_catalog(cached.vst3);
-    soundcraft_clap_host::restore_catalog(cached.clap);
-    soundcraft_au_host::restore_catalog(cached.au);
+    gdaw_vst3_host::restore_catalog(cached.vst3);
+    gdaw_clap_host::restore_catalog(cached.clap);
+    gdaw_au_host::restore_catalog(cached.au);
     let mut plugins = crate::plugin_browser::built_in_catalog();
     plugins.extend(cached.plugins.into_iter().filter(|plugin| plugin.format != crate::plugin_browser::PluginFormat::BuiltIn));
     crate::plugin_browser::normalize(&mut plugins);
@@ -349,7 +349,7 @@ pub fn restore_catalog() -> Option<(Vec<crate::plugin_browser::BrowserPlugin>, b
 }
 
 pub fn save_catalog(plugins: &[crate::plugin_browser::BrowserPlugin]) {
-    let (Some(vst3), Some(clap), Some(au), Some(directory)) = (soundcraft_vst3_host::cached(), soundcraft_clap_host::cached(), soundcraft_au_host::cached(), cache_dir()) else { return };
+    let (Some(vst3), Some(clap), Some(au), Some(directory)) = (gdaw_vst3_host::cached(), gdaw_clap_host::cached(), gdaw_au_host::cached(), cache_dir()) else { return };
     let cache = CatalogCache { version: 2, platform: platform(), inventory: inventory(), plugins: plugins.to_vec(), vst3, clap, au, failures: progress().failures };
     if let Ok(bytes) = serde_json::to_vec(&cache) {
         if bytes.len() <= 16_777_216 && std::fs::create_dir_all(&directory).is_ok() {

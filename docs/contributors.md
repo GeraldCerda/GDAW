@@ -21,9 +21,9 @@ this page is the local copy of the decision.
   first or last commit date. The name toggle cycles **Username → Display name → Real name**; a
   missing name falls back to `@username`. Alphabetical sorting is case-insensitive and ignores the `@`.
 
-## In SoundCraft
+## In GDAW
 
-- The About window is `about()` in `crates/ui-egui/src/panels.rs` (menu "About SoundCraft", command `window.about`).
+- The About window is `about()` in `crates/ui-egui/src/panels.rs` (menu "About GDAW", command `window.about`).
 
 ## Credit yourself
 

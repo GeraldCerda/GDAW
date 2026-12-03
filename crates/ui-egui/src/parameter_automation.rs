@@ -1,6 +1,6 @@
-use soundcraft_engine::Engine;
-use soundcraft_model::{AutoParam, AutomationLane, AutomationMode, TrackId};
-use soundcraft_time::Samples;
+use gdaw_engine::Engine;
+use gdaw_model::{AutoParam, AutomationLane, AutomationMode, TrackId};
+use gdaw_time::Samples;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Key = (TrackId, AutoParam);
@@ -58,7 +58,7 @@ impl ParameterAutomation {
             }
         }
         for (track, slot, parameter, begin) in events {
-            let slot = if slot == soundcraft_mix::INSTRUMENT_SLOT { engine.session().track(track).and_then(|track| track.instrument_insert_slot()).unwrap_or(0) } else { slot };
+            let slot = if slot == gdaw_mix::INSTRUMENT_SLOT { engine.session().track(track).and_then(|track| track.instrument_insert_slot()).unwrap_or(0) } else { slot };
             let Ok(slot) = u8::try_from(slot) else { continue };
             let key = (track, AutoParam::Plugin { slot, param: parameter });
             if begin { self.native.insert(key); } else { self.native.remove(&key); }

@@ -1,8 +1,8 @@
 use crate::{Engine, EngineError, Result};
 use serde_json::{Value, json};
-use soundcraft_audio_io::{BitDepth, EncodeOptions, FileFormat};
-use soundcraft_model::{Route, Session, TrackKind};
-use soundcraft_time::Range;
+use gdaw_audio_io::{BitDepth, EncodeOptions, FileFormat};
+use gdaw_model::{Route, Session, TrackKind};
+use gdaw_time::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
@@ -17,7 +17,7 @@ pub struct Exchange {
     staging: Staging,
     destination: PathBuf,
     range: Range,
-    tasks: Vec<(Option<soundcraft_model::TrackId>, String)>,
+    tasks: Vec<(Option<gdaw_model::TrackId>, String)>,
     index: usize,
     current: Option<crate::io::Bounce>,
     rendered: Vec<Value>,
@@ -92,7 +92,7 @@ impl Exchange {
             self.current = None;
             self.index += 1;
             if self.index == self.tasks.len() {
-                let manifest = json!({"format": "gdaw-exchange", "version": 1, "session": self.source.name, "sample_rate": self.source.sample_rate.hz(), "bit_depth": 24, "channels": soundcraft_mix::main_channels(&self.source), "audio_origin_samples": self.range.start, "audio_end_samples": self.range.end, "midi_origin_samples": 0, "midi": "Song.mid", "document": "Session Document.json", "files": self.rendered, "notes": ["WAVs have equal lengths and the same start. Import them at audio_origin_samples.", "MIDI keeps the original song timeline and tempo map.", "Rendered track files preserve track processing; bus/send returns and master processing are present in the reference mix.", "The JSON document is metadata; use a .gdawz project to transfer the editable native session and media."]});
+                let manifest = json!({"format": "gdaw-exchange", "version": 1, "session": self.source.name, "sample_rate": self.source.sample_rate.hz(), "bit_depth": 24, "channels": gdaw_mix::main_channels(&self.source), "audio_origin_samples": self.range.start, "audio_end_samples": self.range.end, "midi_origin_samples": 0, "midi": "Song.mid", "document": "Session Document.json", "files": self.rendered, "notes": ["WAVs have equal lengths and the same start. Import them at audio_origin_samples.", "MIDI keeps the original song timeline and tempo map.", "Rendered track files preserve track processing; bus/send returns and master processing are present in the reference mix.", "The JSON document is metadata; use a .gdawz project to transfer the editable native session and media."]});
                 let bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| EngineError::Io(error.to_string()))?;
                 crate::io::write_path(self.staging.path.join("GDAW Exchange.json"), bytes)?;
                 if crate::io::path_exists_for_write(&self.destination)? { return Err(EngineError::Io("The destination appeared during export. Choose another folder name.".into())); }
@@ -123,7 +123,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("gdaw-cancel-export-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let destination = root.join("Export");
         let mut engine = Engine::default();
-        engine.session_mut().add_track(TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, None);
+        engine.session_mut().add_track(TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, None);
         let mut job = Exchange::new(&engine, &json!({"dir": destination, "start": 0, "end": 4096})).unwrap();
         let staging = job.staging.path.clone();
         assert!(job.step(|| false).unwrap().is_none());

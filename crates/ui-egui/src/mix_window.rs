@@ -8,8 +8,8 @@ use crate::widgets::{
 };
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
-use soundcraft_model::{ChannelFormat, Route, SurroundPan, Track, TrackId, TrackKind};
-use soundcraft_playback::MeterSnapshot;
+use gdaw_model::{ChannelFormat, Route, SurroundPan, Track, TrackId, TrackKind};
+use gdaw_playback::MeterSnapshot;
 
 pub fn strip_width(narrow: bool) -> f32 {
     if narrow { 64.0 } else { 98.0 }
@@ -25,7 +25,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
 pub fn show_separate(app: &mut SoundApp, ctx: &egui::Context) {
     let title = format!("{}  —  Mix", app.engine.session().name);
     let builder = egui::ViewportBuilder::default().with_title(title).with_inner_size([1100.0, 720.0]).with_min_inner_size([480.0, 320.0]);
-    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("soundcraft.mix"), builder, |ui, _class| {
+    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("gdaw.mix"), builder, |ui, _class| {
         ui.set_style(ui.ctx().global_style());
         crate::shortcuts::handle(app, ui.ctx());
         if !app.ui.mix_separate {
@@ -91,12 +91,12 @@ fn output_format(app: &SoundApp, track: &Track) -> ChannelFormat {
 /// Speaker dots of a format, placed on the panner square.
 fn panner_speakers(fmt: ChannelFormat) -> Vec<PannerSpeaker> {
     let sp = fmt.speakers();
-    let layout: Vec<soundcraft_dsp::pan::SpeakerPos> =
-        sp.iter().map(|s| soundcraft_dsp::pan::SpeakerPos { az: s.azimuth(), el: s.elevation(), lfe: s.is_lfe() }).collect();
+    let layout: Vec<gdaw_dsp::pan::SpeakerPos> =
+        sp.iter().map(|s| gdaw_dsp::pan::SpeakerPos { az: s.azimuth(), el: s.elevation(), lfe: s.is_lfe() }).collect();
     sp.iter()
         .filter(|s| !s.is_lfe())
         .map(|s| {
-            let (x, y) = soundcraft_dsp::pan::azimuth_to_puck(&layout, s.azimuth());
+            let (x, y) = gdaw_dsp::pan::azimuth_to_puck(&layout, s.azimuth());
             PannerSpeaker { label: s.label(), x, y, height: s.is_height() }
         })
         .collect()
@@ -222,7 +222,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
         if !(all || has(key)) {
             continue;
         }
-        let count = if !is_send && off == 5 && track.instrument_insert_slot() == Some(soundcraft_model::INSERT_SLOTS) { 6 } else { 5 };
+        let count = if !is_send && off == 5 && track.instrument_insert_slot() == Some(gdaw_model::INSERT_SLOTS) { 6 } else { 5 };
         let sec = Rect::from_min_size(pos2(x0, y), vec2(inner_w, 16.0 + count as f32 * 17.0));
         inset(ui.painter(), sec, t.strip_section);
         section_label(ui, sec, if count == 6 { "INSERTS F-K" } else { title });
@@ -245,9 +245,9 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
             let freqs: Vec<f32> = (0..n).map(|i| 20.0 * 1000f32.powf(i as f32 / (n - 1) as f32)).collect();
             let params: Vec<(&str, f32)> = ins.params.iter().map(|(k, v)| (k.as_str(), *v)).collect();
             let resp = if ins.plugin == "eq_7band" {
-                soundcraft_dsp::eq7_response(&params, &freqs, 48_000.0)
+                gdaw_dsp::eq7_response(&params, &freqs, 48_000.0)
             } else {
-                soundcraft_dsp::eq1_response(&params, &freqs, 48_000.0)
+                gdaw_dsp::eq1_response(&params, &freqs, 48_000.0)
             };
             let pts: Vec<egui::Pos2> = resp
                 .iter()
@@ -294,15 +294,15 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
         ui.painter().text(pos2(am_r.center().x, am_r.min.y - 1.0), Align2::CENTER_BOTTOM, "", regular(9.0), t.text_dim);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(am_r));
         let mode = track.mixer.automation_mode;
-        let col = if mode == soundcraft_model::AutomationMode::Read {
+        let col = if mode == gdaw_model::AutomationMode::Read {
             t.auto_read
-        } else if mode == soundcraft_model::AutomationMode::Off {
+        } else if mode == gdaw_model::AutomationMode::Off {
             t.text_dim
         } else {
             t.auto_write
         };
         let full_label = format!("auto {}", mode.label());
-        let label = if mode == soundcraft_model::AutomationMode::TouchLatch {
+        let label = if mode == gdaw_model::AutomationMode::TouchLatch {
             if narrow { "t/l" } else { mode.label() }
         } else if narrow {
             mode.label()
@@ -311,7 +311,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
         };
         let resp = selector_box_with_tooltip(&mut c, am_r.width(), am_r.height(), label, col, &full_label);
         egui::Popup::menu(&resp).show(|ui| {
-            for m in soundcraft_model::AutomationMode::ALL {
+            for m in gdaw_model::AutomationMode::ALL {
                 if ui.selectable_label(m == mode, m.label()).clicked() {
                     let _ = app.run("mix.automation_mode", json!({"track": id.0, "mode": m.label()}));
                 }
@@ -418,7 +418,7 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, snap: Option<&MeterSnapsh
         meter_scale(ui.painter(), mr, mr.min.x - 1.0);
     }
     let strip_fmt = if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format };
-    let all_chans = strip_fmt.channels().min(soundcraft_mix::MAX_CHANNELS);
+    let all_chans = strip_fmt.channels().min(gdaw_mix::MAX_CHANNELS);
     let chans = if track.kind == TrackKind::Master { 2 } else { track.channels().min(2) };
     if all_chans > 2 {
         // One bar per channel, labelled (L R C LFE …).
@@ -554,7 +554,7 @@ pub(crate) fn insert_slot(app: &mut SoundApp, ui: &mut Ui, track: &Track, slot: 
     let t = Tokens::current();
     let id = track.id;
     let instrument = track.instrument_insert_slot() == Some(slot);
-    let address = if instrument { soundcraft_mix::INSTRUMENT_SLOT } else { slot };
+    let address = if instrument { gdaw_mix::INSTRUMENT_SLOT } else { slot };
     let ins = if instrument { track.instrument.clone() } else { track.mixer.inserts.get(slot).cloned().flatten() };
     let resp = ui.interact(r, ui.id().with(("ins", id.0, slot)), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Insert {}", (b'A' + slot as u8) as char)));
@@ -646,7 +646,7 @@ pub fn instrument_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId) {
 
 fn instrument_menu_at(app: &mut SoundApp, ui: &mut Ui, id: TrackId, visual: usize) {
     crate::devices::prepare_plugins(app);
-    let slot = soundcraft_mix::INSTRUMENT_SLOT;
+    let slot = gdaw_mix::INSTRUMENT_SLOT;
     let search = MenuSearch::show(ui, egui::Id::new(("instrument-search", id.0)), "Search instruments…");
     if search.typing() {
         if let Some(plugin) = plugin_search(app, ui, &search, true) {
@@ -657,7 +657,7 @@ fn instrument_menu_at(app: &mut SoundApp, ui: &mut Ui, id: TrackId, visual: usiz
     let current = app.engine.session().track(id).and_then(|t| t.instrument.clone());
     if let Some(info) = current.as_ref().and_then(|i| plugin_info(&i.plugin)) {
         ui.label(egui::RichText::new(info.name).strong());
-        if current.as_ref().is_some_and(|i| !soundcraft_mix::is_third_party(&i.plugin)) && ui.button("Edit Parameters…").clicked() {
+        if current.as_ref().is_some_and(|i| !gdaw_mix::is_third_party(&i.plugin)) && ui.button("Edit Parameters…").clicked() {
             if !app.ui.plugin_windows.contains(&(id, slot)) {
                 app.ui.plugin_windows.push((id, slot));
             }
@@ -828,11 +828,11 @@ fn menu_row(ui: &mut Ui, selected: bool, text: &str) -> bool {
 
 /// A built-in plugin's description, else a hosted CLAP (`clap:<id>`), VST3 (`vst3:<class id>`) or
 /// Audio Unit (`au:<type>:<subtype>:<manufacturer>`) plugin's.
-pub fn plugin_info(id: &str) -> Option<&'static soundcraft_dsp::PluginInfo> {
-    soundcraft_dsp::plugin_info(id)
-        .or_else(|| soundcraft_clap_host::plugin_info(id))
-        .or_else(|| soundcraft_vst3_host::plugin_info(id))
-        .or_else(|| soundcraft_au_host::plugin_info(id))
+pub fn plugin_info(id: &str) -> Option<&'static gdaw_dsp::PluginInfo> {
+    gdaw_dsp::plugin_info(id)
+        .or_else(|| gdaw_clap_host::plugin_info(id))
+        .or_else(|| gdaw_vst3_host::plugin_info(id))
+        .or_else(|| gdaw_au_host::plugin_info(id))
 }
 
 pub(crate) fn send_slot(app: &mut SoundApp, ui: &mut Ui, track: &Track, slot: usize, r: Rect) {
@@ -850,7 +850,7 @@ pub(crate) fn send_slot(app: &mut SoundApp, ui: &mut Ui, track: &Track, slot: us
     match &snd {
         Some(s) => {
             let name = route_name(app, &s.target);
-            let level = soundcraft_model::fader_db_to_pos(s.level_db);
+            let level = gdaw_model::fader_db_to_pos(s.level_db);
             let color = if s.mute { t.mute } else { t.text };
             used_slot(ui.painter(), r, t.slot_face, mark, &name, color, Some(level));
             let which = (b'A' + slot as u8) as char;
@@ -986,7 +986,7 @@ fn send_window_contents(app: &mut SoundApp, ctx: &egui::Context) {
 }
 
 /// Secondary controls live behind the amount readout, separate from the bus selector like Logic.
-fn send_options_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId, slot: usize, send: &soundcraft_model::SendSlot) {
+fn send_options_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId, slot: usize, send: &gdaw_model::SendSlot) {
     ui.set_min_width(230.0);
     ui.strong(format!("Send {} · {}", (b'A' + slot as u8) as char, route_name(app, &send.target)));
     let mut db = send.level_db.max(-60.0);
@@ -1036,7 +1036,7 @@ fn send_options_menu(app: &mut SoundApp, ui: &mut Ui, id: TrackId, slot: usize, 
 /// so it runs smoothly down to −∞ and back. About 0.15 dB a point near 0 dB (0.02 when fine).
 fn dragged_send_db(db: f32, dy: f32, fine: bool) -> f32 {
     let per_point = if fine { 0.0004 } else { 0.003 };
-    soundcraft_model::fader_pos_to_db(soundcraft_model::fader_db_to_pos(db) - dy * per_point)
+    gdaw_model::fader_pos_to_db(gdaw_model::fader_db_to_pos(db) - dy * per_point)
 }
 
 /// Paint a value until clicked, then replace it with a focused text field. Enter or clicking away
@@ -1135,7 +1135,7 @@ fn send_level_scale(ui: &mut Ui, db: f32) {
     let line_y = r.min.y + 4.0;
     ui.painter().line_segment([pos2(r.min.x, line_y), pos2(r.max.x, line_y)], Stroke::new(1.0, t.border));
     for (i, mark) in [-60.0f32, -24.0, -10.0, 0.0, 6.0, 12.0].into_iter().enumerate() {
-        let x = r.min.x + r.width() * soundcraft_model::fader_db_to_pos(mark);
+        let x = r.min.x + r.width() * gdaw_model::fader_db_to_pos(mark);
         ui.painter().line_segment([pos2(x, line_y - 3.0), pos2(x, line_y + 3.0)], Stroke::new(1.0, t.text_dim));
         let align = if i == 0 {
             Align2::LEFT_TOP
@@ -1147,7 +1147,7 @@ fn send_level_scale(ui: &mut Ui, db: f32) {
         let label = if mark > 0.0 { format!("+{mark:.0}") } else { format!("{mark:.0}") };
         ui.painter().text(pos2(x, line_y + 5.0), align, label, regular(8.0), t.text_dim);
     }
-    let x = r.min.x + r.width() * soundcraft_model::fader_db_to_pos(db);
+    let x = r.min.x + r.width() * gdaw_model::fader_db_to_pos(db);
     ui.painter().line_segment([pos2(x, r.min.y), pos2(x, line_y + 3.0)], Stroke::new(2.0, t.counter_text));
 }
 

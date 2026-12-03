@@ -55,8 +55,8 @@ pub(super) fn set_loop(e: &mut Engine, p: &Value) -> Result<Value> {
         if !edit.selection.is_empty() { return edit.selection; }
         let s = e.session();
         let first = s.tempo.bar_beat_at(edit.selection.start, s.sample_rate);
-        let end = s.tempo.samples_at_bar_beat(soundcraft_time::BarBeat { bar: first.bar.saturating_add(4), beat: 1, tick: 0 }, s.sample_rate);
-        soundcraft_time::Range::new(edit.selection.start, end.max(edit.selection.start.saturating_add(1)))
+        let end = s.tempo.samples_at_bar_beat(gdaw_time::BarBeat { bar: first.bar.saturating_add(4), beat: 1, tick: 0 }, s.sample_rate);
+        gdaw_time::Range::new(edit.selection.start, end.max(edit.selection.start.saturating_add(1)))
     });
     if selected {
         if edit.selection.is_empty() { return Err(bad(id, "Select a time range to loop")); }
@@ -68,7 +68,7 @@ pub(super) fn set_loop(e: &mut Engine, p: &Value) -> Result<Value> {
     if start < 0 || end <= start { return Err(bad(id, "Loop start must be nonnegative and length must be positive")); }
     let geometry = selected || p.get("start").is_some() || p.get("end").is_some() || length.is_some();
     let enabled = p.get("enabled").and_then(Value::as_bool).unwrap_or(if geometry { true } else { !edit.loop_playback });
-    range = soundcraft_time::Range::new(start, end);
+    range = gdaw_time::Range::new(start, end);
     let edit = &mut e.session_mut().edit;
     edit.arrangement_loop = Some(range);
     edit.loop_playback = enabled;
@@ -85,7 +85,7 @@ fn locate(e: &mut Engine, at: i64) -> Result<Value> {
     let s = e.session_mut();
     s.edit.playhead = at;
     if s.edit.selection.is_empty() || !s.edit.selection.contains(at) {
-        s.edit.selection = soundcraft_time::Range::point(at);
+        s.edit.selection = gdaw_time::Range::point(at);
     }
     e.transport_requests.push(TransportRequest::Locate(at));
     Ok(json!({"at": at}))

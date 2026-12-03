@@ -5,14 +5,14 @@
   <id>ai.storyteller.soundcraft</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
-  <name>SoundCraft</name>
+  <name>GDAW</name>
   <summary>Record, edit and mix audio and MIDI</summary>
   <developer id="ai.storyteller">
     <name>Learning Machines LLC</name>
   </developer>
   <description>
     <p>
-      SoundCraft is an open-source, native digital audio workstation. Record, edit and mix
+      GDAW is an open-source, native digital audio workstation. Record, edit and mix
       multitrack audio and MIDI in Edit and Mix windows that work the way studio engineers expect.
     </p>
     <ul>
@@ -53,8 +53,8 @@
     <control>pointing</control>
   </supports>
   <provides>
-    <binary>soundcraft</binary>
-    <mediatype>application/x-soundcraft-session</mediatype>
+    <binary>gdaw</binary>
+    <mediatype>application/x-gdaw-session</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>

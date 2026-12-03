@@ -4,8 +4,8 @@ use crate::SoundApp;
 use crate::theme::{Tokens, bold, regular};
 use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
-use soundcraft_model::{ClipContent, ClipId, Tool};
-use soundcraft_time::{NoteValue, TICKS_PER_QUARTER};
+use gdaw_model::{ClipContent, ClipId, Tool};
+use gdaw_time::{NoteValue, TICKS_PER_QUARTER};
 
 const KEY_W: f32 = 48.0;
 const ROW_H: f32 = 9.0;
@@ -134,7 +134,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
         t.text_dim,
     );
     let grid_ticks = match app.engine.session().edit.grid {
-        soundcraft_time::GridValue::Note { value, dotted, triplet } => {
+        gdaw_time::GridValue::Note { value, dotted, triplet } => {
             let mut g = if value == NoteValue::Bar {
                 let session = app.engine.session();
                 let at = session.tempo.samples_to_ticks(clip.start, session.sample_rate);
@@ -182,7 +182,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
             ("1/16T", "1/16t", NoteValue::Sixteenth, true),
             ("1/32T", "1/32t", NoteValue::ThirtySecond, true),
         ] {
-            let chosen = soundcraft_time::GridValue::Note { value: note, dotted: false, triplet };
+            let chosen = gdaw_time::GridValue::Note { value: note, dotted: false, triplet };
             if ui.selectable_label(selected_grid == chosen, label).clicked() {
                 let _ = app.run("view.grid", json!({"value": value}));
             }
@@ -231,7 +231,7 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
             painter.text(
                 pos2(key.max.x - 3.0, key.center().y),
                 Align2::RIGHT_CENTER,
-                soundcraft_midi::note_name(pitch as u8),
+                gdaw_midi::note_name(pitch as u8),
                 regular(8.0),
                 Color32::from_rgb(40, 40, 40),
             );

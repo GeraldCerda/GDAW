@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::json;
-use soundcraft_model::{INSERT_SLOTS, b64};
+use gdaw_model::{INSERT_SLOTS, b64};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec {
@@ -27,7 +27,7 @@ const CMD: &str = "mix.insert_state";
 fn slot_param(p: &Value) -> Result<Option<usize>> {
     let v = p.get("slot").ok_or_else(|| bad(CMD, "`slot` required"))?;
     if let Some(n) = v.as_u64() {
-        return usize::try_from(n).ok().filter(|&n| n < INSERT_SLOTS || soundcraft_mix::decode_drum_pad_slot(n).is_some()).map(Some).ok_or_else(|| bad(CMD, "slot out of range"));
+        return usize::try_from(n).ok().filter(|&n| n < INSERT_SLOTS || gdaw_mix::decode_drum_pad_slot(n).is_some()).map(Some).ok_or_else(|| bad(CMD, "slot out of range"));
     }
     let s = v.as_str().map(|s| s.trim().to_ascii_lowercase()).ok_or_else(|| bad(CMD, "`slot` must be a number or a letter"))?;
     if s == "instrument" {
@@ -50,7 +50,7 @@ fn insert_state(e: &mut Engine, p: &Value) -> Result<Value> {
     let s = e.session_mut();
     let tr = s.track_mut(t).ok_or_else(|| bad(CMD, "no track"))?;
     let ins = match slot {
-        Some(i) => if let Some((note, slot)) = soundcraft_mix::decode_drum_pad_slot(i) {
+        Some(i) => if let Some((note, slot)) = gdaw_mix::decode_drum_pad_slot(i) {
             tr.instrument.as_mut().and_then(|instrument| instrument.pad_effects.get_mut(&note))
                 .and_then(|slots| slots.get_mut(slot)).and_then(Option::as_mut)
         } else { tr.mixer.inserts.get_mut(i).and_then(Option::as_mut) },
@@ -69,7 +69,7 @@ fn insert_state(e: &mut Engine, p: &Value) -> Result<Value> {
 mod tests {
     use crate::Engine;
     use serde_json::json;
-    use soundcraft_model::b64;
+    use gdaw_model::b64;
 
     #[test]
     fn stores_and_clears_state_without_undo() {
@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(e.can_undo(), undo_before, "not undoable");
         assert!(e.journal.iter().all(|(id, _)| id != "mix.insert_state"), "not journaled");
         // Survives save/load.
-        let dir = std::env::temp_dir().join(format!("soundcraft-insert-state-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gdaw-insert-state-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.scraft");

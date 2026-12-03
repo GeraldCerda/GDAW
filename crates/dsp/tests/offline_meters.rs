@@ -1,9 +1,9 @@
 use std::f32::consts::TAU;
 
-use soundcraft_dsp::meter::{LoudnessMeter, PeakMeter, RmsMeter};
-use soundcraft_dsp::offline::{self, FadeShape, Waveform};
-use soundcraft_dsp::spectrum::{bin_hz, magnitude_db};
-use soundcraft_dsp::{create, db_to_gain, gain_to_db, pan};
+use gdaw_dsp::meter::{LoudnessMeter, PeakMeter, RmsMeter};
+use gdaw_dsp::offline::{self, FadeShape, Waveform};
+use gdaw_dsp::spectrum::{bin_hz, magnitude_db};
+use gdaw_dsp::{create, db_to_gain, gain_to_db, pan};
 
 fn sine(freq: f32, amp: f32, sr: f32, len: usize) -> Vec<f32> {
     (0..len).map(|i| amp * (TAU * freq * i as f32 / sr).sin()).collect()

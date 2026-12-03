@@ -44,4 +44,4 @@ jobs:
       - name: Run core and UI regressions
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
-        run: cargo +stable test --no-fail-fast --locked --release -p soundcraft-dsp -p soundcraft-model -p soundcraft-engine -p soundcraft-mix -p soundcraft-playback -p soundcraft-ui-egui
+        run: cargo +stable test --no-fail-fast --locked --release -p gdaw-dsp -p gdaw-model -p gdaw-engine -p gdaw-mix -p gdaw-playback -p gdaw-ui-egui

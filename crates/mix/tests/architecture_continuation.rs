@@ -1,12 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use soundcraft_audio_io::AudioBuffer;
-use soundcraft_mix::{render_range, routing_diagnostics};
-use soundcraft_model::{AutoParam, ChannelFormat, Clip, Insert, Route, Session, SourceAudio, SourceId, TrackKind};
-use soundcraft_time::Range;
+use gdaw_audio_io::AudioBuffer;
+use gdaw_mix::{render_range, routing_diagnostics};
+use gdaw_model::{AutoParam, ChannelFormat, Clip, Insert, Route, Session, SourceAudio, SourceId, TrackKind};
+use gdaw_time::Range;
 use std::sync::Arc;
 
-fn source() -> (Session, soundcraft_model::TrackId) {
+fn source() -> (Session, gdaw_model::TrackId) {
     let mut session = Session::default();
     let track = session.add_track(TrackKind::Audio, ChannelFormat::Mono, None);
     let source = SourceId(9001);

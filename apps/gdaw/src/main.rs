@@ -1,12 +1,12 @@
-//! SoundCraft desktop app.
+//! GDAW desktop app.
 //!
-//! Usage: `soundcraft [--demo] [--control <port>] [--no-audio] [session.scraft | audio files…]`
+//! Usage: `gdaw [--demo] [--control <port>] [--no-audio] [session.scraft | audio files…]`
 //!
 //! `--control <port>` (or `SOUNDCRAFT_CONTROL_PORT`) starts a localhost JSON-lines control server
 //! (`0` picks a free port and prints it): `{"id":1,"method":"ui.inspect","params":{}}` →
-//! `{"id":1,"ok":true,"result":…}`. See `soundcraft_ui_egui::control` for the methods.
+//! `{"id":1,"ok":true,"result":…}`. See `gdaw_ui_egui::control` for the methods.
 //!
-//! `log` records go to standard error and `<settings dir>/logs/soundcraft.log` (`RUST_LOG` sets the
+//! `log` records go to standard error and `<settings dir>/logs/gdaw.log` (`RUST_LOG` sets the
 //! levels); see [`logging`].
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -19,8 +19,8 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
 
-use soundcraft_engine::Engine;
-use soundcraft_ui_egui::{Services, SoundApp, UiState, dialogs};
+use gdaw_engine::Engine;
+use gdaw_ui_egui::{Services, SoundApp, UiState, dialogs};
 
 struct App {
     sound: SoundApp,
@@ -45,7 +45,7 @@ impl App {
         let Some(mut startup) = self.startup.take() else { return };
         match startup.phase {
             LaunchPhase::Plugins => {
-                soundcraft_ui_egui::devices::begin_startup_scan(&mut self.sound);
+                gdaw_ui_egui::devices::begin_startup_scan(&mut self.sound);
                 startup.phase = LaunchPhase::WaitingForPlugins;
             }
             LaunchPhase::WaitingForPlugins => {
@@ -56,7 +56,7 @@ impl App {
             }
             LaunchPhase::Audio => {
                 if !startup.no_audio {
-                    self.sound.player = Some(soundcraft_playback::Player::with_config(self.sound.engine.session_arc(), &self.sound.ui.audio));
+                    self.sound.player = Some(gdaw_playback::Player::with_config(self.sound.engine.session_arc(), &self.sound.ui.audio));
                 }
                 self.sound.browser.splash.phase("Loading session", startup.files.front().cloned().unwrap_or_else(|| self.sound.engine.session().name.clone()));
                 startup.phase = LaunchPhase::Files;
@@ -128,7 +128,7 @@ impl eframe::App for App {
         } else if ctx.input(|i| i.viewport().close_requested()) && dialogs::ask_to_save(&mut self.sound, "app.quit", &serde_json::json!({})) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        soundcraft_ui_egui::fit_window_to_screen(ctx);
+        gdaw_ui_egui::fit_window_to_screen(ctx);
         let (inner, maximized) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
         self.sound.ui.window_maximized = maximized;
         if let Some(r) = inner.filter(|_| !maximized) {
@@ -146,7 +146,7 @@ impl eframe::App for App {
                 "{}{} — G — {}",
                 self.sound.engine.session().name,
                 if self.sound.engine.is_dirty() { " *" } else { "" },
-                if self.sound.ui.window == soundcraft_ui_egui::MainWindow::Edit { "Edit" } else { "Mix" }
+                if self.sound.ui.window == gdaw_ui_egui::MainWindow::Edit { "Edit" } else { "Mix" }
             )
         } else {
             format!("{} — G", self.sound.engine.session().name)
@@ -169,13 +169,13 @@ impl eframe::App for App {
         // The system Quit (⌘Q) ends the process from inside the event loop, so `run_native` never
         // returns: release the player's plugin instances and shut plugin hosting down here.
         self.sound.player = None;
-        soundcraft_engine::shutdown_plugin_hosts();
+        gdaw_engine::shutdown_plugin_hosts();
     }
 }
 
 fn open_path(app: &mut SoundApp, p: &str) {
     let lower = p.to_ascii_lowercase();
-    let r = if soundcraft_engine::io::is_session_path(&lower) {
+    let r = if gdaw_engine::io::is_session_path(&lower) {
         dialogs::run_or_ask(app, "session.open", serde_json::json!({"path": p}))
     } else if lower.ends_with(".mid") || lower.ends_with(".midi") || lower.ends_with(".smf") {
         app.run("file.import_midi", serde_json::json!({"path": p}))
@@ -275,15 +275,15 @@ fn app_icon() -> Option<egui::IconData> {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = soundcraft_ui_egui::plugin_scan::run_helper(&args) {
+    if let Some(code) = gdaw_ui_egui::plugin_scan::run_helper(&args) {
         std::process::exit(code);
     }
-    soundcraft_ui_egui::plugin_scan::install();
+    gdaw_ui_egui::plugin_scan::install();
     // First, so every start-up record (and the engine's panic hook, installed with the first
     // Engine) is captured; see `logging`.
     let logger = logging::install();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("SoundCraft {}", env!("CARGO_PKG_VERSION"));
+        println!("GDAW {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let demo = args.iter().any(|a| a == "--demo" || a == "--sample");
@@ -300,7 +300,7 @@ fn main() -> eframe::Result {
         .filter(|(i, a)| !(a.starts_with("--") || (i > &0 && args.get(i - 1).is_some_and(|p| p == "--control"))))
         .map(|(_, a)| a.clone())
         .collect();
-    log::info!("SoundCraft {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    log::info!("GDAW {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     // The log file lives in the settings directory; opened after the arguments, so `--version`
     // leaves no file behind. Records logged until now are written to it first. Runs without
     // preferences (agents' test runs) log to standard error only, so they don't rotate away the
@@ -320,9 +320,9 @@ fn main() -> eframe::Result {
     }
 
     let engine = if demo {
-        soundcraft_engine::demo::demo_engine()
+        gdaw_engine::demo::demo_engine()
     } else {
-        Engine::new(soundcraft_engine::starter_session("Untitled", soundcraft_engine::model::time::SampleRate::HZ_48000))
+        Engine::new(gdaw_engine::starter_session("Untitled", gdaw_engine::model::time::SampleRate::HZ_48000))
     };
     let prefs = load_prefs().unwrap_or_default();
     let mut options = eframe::NativeOptions {
@@ -332,7 +332,7 @@ fn main() -> eframe::Result {
             .with_maximized(prefs.window_maximized)
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true)
-            .with_app_id("ai.storyteller.soundcraft"),
+            .with_app_id("com.geraldcerda.gdaw"),
         ..Default::default()
     };
     if let Some(icon) = app_icon() {
@@ -348,7 +348,7 @@ fn main() -> eframe::Result {
             let mut app = SoundApp::new(engine, None, services());
             app.browser.startup_hold = true;
             app.autosave_dir = prefs_path().and_then(|p| p.parent().map(|d| d.join("Autosave")));
-            app.leftovers = app.autosave_dir.as_deref().map(soundcraft_engine::autosave::leftovers).unwrap_or_default();
+            app.leftovers = app.autosave_dir.as_deref().map(gdaw_engine::autosave::leftovers).unwrap_or_default();
             app.preset_dir = prefs_path().and_then(|p| p.parent().map(|d| d.join("Presets")));
             app.extra.ui_scale = prefs.ui_scale;
             app.ui = prefs;
@@ -385,8 +385,8 @@ mod tests {
             out.textures_delta.clear();
             out.viewport_output.values().flat_map(|v| &v.commands).filter(|c| matches!(c, egui::ViewportCommand::Title(_))).count()
         };
-        assert_eq!(titles("Song — SoundCraft"), 1);
-        assert_eq!(titles("Song — SoundCraft"), 0);
-        assert_eq!(titles("Song * — SoundCraft"), 1);
+        assert_eq!(titles("Song — GDAW"), 1);
+        assert_eq!(titles("Song — GDAW"), 0);
+        assert_eq!(titles("Song * — GDAW"), 1);
     }
 }

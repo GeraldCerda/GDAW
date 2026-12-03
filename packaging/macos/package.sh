@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
-#   $DIST/soundcraft-<version>-macos-<arch>.dmg          GDAW.app on a drag-to-Applications DMG
-#   $DIST/soundcraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#   $DIST/gdaw-<version>-macos-<arch>.dmg          GDAW.app on a drag-to-Applications DMG
+#   $DIST/gdaw-cli-<version>-macos-<arch>.zip      the headless CLI
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
 #
@@ -58,12 +58,12 @@ echo "==> GDAW $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTAR
 if [ "$SKIP_BUILD" = 0 ]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p soundcraft -p soundcraft-cli "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p gdaw -p gdaw-cli "${args[@]}")
 fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK/bin"
-for bin in soundcraft soundcraft-cli; do
+for bin in gdaw gdaw-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
@@ -101,7 +101,7 @@ notarize() {
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
-cp "$WORK/bin/soundcraft" "$APP/Contents/MacOS/GDAW"
+cp "$WORK/bin/gdaw" "$APP/Contents/MacOS/GDAW"
 bash "$HERE/make-g-icon.sh" "$ROOT/Purple G icon with transparent background.png" "$APP/Contents/Resources/GDAW.icns"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
   -e "s/@BUILD_SHA@/${GDAW_BUILD_SHA:-${SOUNDCRAFT_BUILD_SHA:-unknown}}/g" \
@@ -194,15 +194,15 @@ fi
 echo "==> building $CLI_ZIP"
 CLI_DIR="$WORK/gdaw-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/soundcraft-cli" "$CLI_DIR/"
+cp "$WORK/bin/gdaw-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
-sign --options runtime "$CLI_DIR/soundcraft-cli"
-codesign --verify --strict --verbose=2 "$CLI_DIR/soundcraft-cli"
+sign --options runtime "$CLI_DIR/gdaw-cli"
+codesign --verify --strict --verbose=2 "$CLI_DIR/gdaw-cli"
 rm -f "$CLI_ZIP"
 ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"
 # A bare Mach-O can't carry a stapled ticket; Gatekeeper looks the notarization up online.
 if [ "$NOTARIZE" = 1 ]; then notarize "$CLI_ZIP"; fi
 
-"$WORK/bin/soundcraft-cli" --version
+"$WORK/bin/gdaw-cli" --version
 echo "==> done"
 ls -lh "$DMG" "$CLI_ZIP"

@@ -3,8 +3,8 @@
 use super::*;
 use crate::cmd;
 use serde_json::json;
-use soundcraft_model::{BitDepthSetting, EditState};
-use soundcraft_time::FrameRate;
+use gdaw_model::{BitDepthSetting, EditState};
+use gdaw_time::FrameRate;
 
 macro_rules! toggle {
     ($id:literal, $label:literal, [$($m:literal),*], $sc:expr, $field:ident) => {

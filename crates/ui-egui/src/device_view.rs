@@ -1,13 +1,13 @@
 use super::*;
 use egui::{Align2, Rect, Stroke, StrokeKind, pos2};
-use soundcraft_dsp::{ParamInfo, PluginInfo};
+use gdaw_dsp::{ParamInfo, PluginInfo};
 
 fn toggle(set: &mut std::collections::BTreeSet<(TrackId, usize)>, key: (TrackId, usize)) {
     if !set.remove(&key) { set.insert(key); }
 }
 
 fn parameter(app: &mut SoundApp, track: TrackId, slot: usize, parameter: &ParamInfo, value: f32) {
-    let command = if slot == soundcraft_mix::INSTRUMENT_SLOT { "mix.instrument_param" } else { "mix.insert_param" };
+    let command = if slot == gdaw_mix::INSTRUMENT_SLOT { "mix.instrument_param" } else { "mix.insert_param" };
     if app.engine.execute_merged(command, &json!({"track": track.0, "slot": slot, "param": parameter.id, "value": value}), &format!("device:{}:{slot}:{}", track.0, parameter.id)).is_ok() {
         if let Some(player) = &app.player { player.editor_set_param(track, slot, parameter.id, value); }
     }
@@ -90,7 +90,7 @@ fn controls(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, visual
 }
 
 fn device(app: &mut SoundApp, ui: &mut Ui, track: TrackId, slot: usize, insert: &Insert, height: f32) {
-    let visual = if slot == soundcraft_mix::INSTRUMENT_SLOT { app.engine.session().track(track).and_then(|track| track.instrument_insert_slot()).unwrap_or(0) } else { slot };
+    let visual = if slot == gdaw_mix::INSTRUMENT_SLOT { app.engine.session().track(track).and_then(|track| track.instrument_insert_slot()).unwrap_or(0) } else { slot };
     let key = (track, slot);
     let info = crate::mix_window::plugin_info(&insert.plugin);
     let name = info.map_or(insert.plugin.as_str(), |info| info.name);
@@ -195,14 +195,14 @@ pub(super) fn chain(app: &mut SoundApp, ui: &mut Ui) {
             let content_start = ui.cursor().min.x;
             let mut end = 0;
             if let Some(track) = &track {
-                for visual in 0..=soundcraft_model::INSERT_SLOTS {
+                for visual in 0..=gdaw_model::INSERT_SLOTS {
                     let instrument = track.instrument_insert_slot() == Some(visual);
                     let insert = if instrument { track.instrument.as_ref() } else { track.mixer.inserts.get(visual).and_then(Option::as_ref) };
                     let Some(insert) = insert else { continue };
                     chain_gap(app, ui, track.id, visual, height);
-                    let slot = if instrument { soundcraft_mix::INSTRUMENT_SLOT } else { visual };
+                    let slot = if instrument { gdaw_mix::INSTRUMENT_SLOT } else { visual };
                     ui.push_id(("device", track.id, slot), |ui| device(app, ui, track.id, slot, insert, height));
-                    end = visual.saturating_add(1).min(soundcraft_model::INSERT_SLOTS);
+                    end = visual.saturating_add(1).min(gdaw_model::INSERT_SLOTS);
                 }
                 chain_gap(app, ui, track.id, end, height);
             }

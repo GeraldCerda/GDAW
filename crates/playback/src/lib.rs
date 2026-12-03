@@ -15,7 +15,7 @@
 //! Plugins and threads: hosted third-party plugins (CLAP/VST3) are created, given their stored
 //! state and prepared on the thread that calls [`Player::update_session`] (the UI thread), and
 //! travel to the audio thread together with the session snapshot that needs them; the mix
-//! engine adopts them (see `soundcraft_mix`'s crate docs). Instances the engine retires, and the
+//! engine adopts them (see `gdaw_mix`'s crate docs). Instances the engine retires, and the
 //! session snapshots the callback replaces, come back on return channels and are dropped on the UI
 //! thread ([`Player::idle`]). Plugin editors are driven, and plugin states for saving read
 //! ([`Player::capture_states`]), on the UI thread
@@ -28,10 +28,10 @@ mod mailbox;
 
 pub use devices::AudioConfig;
 
-use soundcraft_dsp::{Plugin, PluginEditor, PluginStateReader};
-use soundcraft_mix::{MAX_CHANNELS, MixEngine, PreparedInstance, StripMeter, itu_stereo_fold};
-use soundcraft_model::{Session, TrackId};
-use soundcraft_time::{Range, Samples};
+use gdaw_dsp::{Plugin, PluginEditor, PluginStateReader};
+use gdaw_mix::{MAX_CHANNELS, MixEngine, PreparedInstance, StripMeter, itu_stereo_fold};
+use gdaw_model::{Session, TrackId};
+use gdaw_time::{Range, Samples};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use mailbox::{Receiver, Sender, SyncSender, channel, sync_channel};
@@ -44,7 +44,7 @@ const OLD_SESSIONS: usize = 16;
 
 /// The realtime audio thread marker lives in the mix engine, which carries it into the strips it
 /// renders on worker threads; the cpal callbacks here set it.
-pub use soundcraft_mix::{mark_audio_thread, on_audio_thread};
+pub use gdaw_mix::{mark_audio_thread, on_audio_thread};
 
 /// Meter values for the UI.
 #[derive(Debug, Clone, Default)]
@@ -62,8 +62,8 @@ pub type EditorEdit = (TrackId, usize, String, f32);
 enum Cmd {
     Ready(Box<PreparedPlayback>),
     ReadyInput(Box<PreparedInput>),
-    Reclaim(Sender<Box<PreparedPlayback>>, Sender<Box<PreparedInput>>, Sender<Arc<soundcraft_model::SourceAudio>>),
-    Preview(Option<Arc<soundcraft_model::SourceAudio>>),
+    Reclaim(Sender<Box<PreparedPlayback>>, Sender<Box<PreparedInput>>, Sender<Arc<gdaw_model::SourceAudio>>),
+    Preview(Option<Arc<gdaw_model::SourceAudio>>),
     PreviewGain(f32),
     /// A new snapshot plus the third-party instances it needs (created on the UI thread).
     #[cfg(test)]
@@ -102,7 +102,7 @@ impl PreparedPlayback {
         let mut mix = new_engine(session.sample_rate.as_f64() as f32);
         mix.adopt(instances);
         mix.ensure_synced(&session);
-        let pending = vec![vec![0.0; BLOCK]; soundcraft_mix::device_channels(&session)];
+        let pending = vec![vec![0.0; BLOCK]; gdaw_mix::device_channels(&session)];
         Self { session, mix, pending, fresh }
     }
 }
@@ -158,7 +158,7 @@ impl AtomicMeter {
             peak: std::array::from_fn(|i| f32::from_bits(self.stereo[i].load(Ordering::Relaxed))),
             peaks: self.peaks.iter().take(self.channels.load(Ordering::Relaxed).min(MAX_CHANNELS)).map(|value| f32::from_bits(value.load(Ordering::Relaxed))).collect(),
             gain_reduction_db: f32::from_bits(self.reduction.load(Ordering::Relaxed)),
-            plugin_failures: soundcraft_mix::PluginFailures {
+            plugin_failures: gdaw_mix::PluginFailures {
                 count: self.failures.load(Ordering::Relaxed),
                 last: self.last_failure.load(Ordering::Relaxed),
             },
@@ -317,9 +317,9 @@ struct AudioState {
     old_input: Option<Box<PreparedInput>>,
     input_retirement: Option<Sender<Box<PreparedInput>>>,
     pending_garbage: Option<Vec<Box<dyn Plugin>>>,
-    preview: Option<Arc<soundcraft_model::SourceAudio>>,
-    old_preview: Option<Arc<soundcraft_model::SourceAudio>>,
-    preview_retirement: Option<Sender<Arc<soundcraft_model::SourceAudio>>>,
+    preview: Option<Arc<gdaw_model::SourceAudio>>,
+    old_preview: Option<Arc<gdaw_model::SourceAudio>>,
+    preview_retirement: Option<Sender<Arc<gdaw_model::SourceAudio>>>,
     preview_position: f64,
     preview_gain: f32,
 }
@@ -334,7 +334,7 @@ fn new_engine(sr: f32) -> MixEngine {
 impl AudioState {
     fn new(rx: Receiver<Cmd>, shared: Arc<Shared>, session: Arc<Session>, device_rate: f64, garbage: Sender<Vec<Box<dyn Plugin>>>) -> Self {
         let sr = session.sample_rate.as_f64() as f32;
-        let nch = soundcraft_mix::device_channels(&session);
+        let nch = gdaw_mix::device_channels(&session);
         let mut mix = new_engine(sr);
         mix.ensure_synced(&session);
         AudioState {
@@ -445,7 +445,7 @@ impl AudioState {
                     }
                     self.mix.adopt(instances);
                     // The main format changed (a document edit, not steady state): resize.
-                    let nch = soundcraft_mix::device_channels(&s);
+                    let nch = gdaw_mix::device_channels(&s);
                     if self.pending.len() != nch {
                         self.pending = vec![vec![0.0; BLOCK]; nch];
                         self.pending_len = 0;
@@ -574,7 +574,7 @@ impl AudioState {
     fn fill(&mut self, out: &mut [f32], channels: usize) {
         self.drain();
         let channels = channels.max(1);
-        let monitoring = self.input.is_some() && self.session.tracks.iter().any(|t| t.mixer.input_monitor || t.mixer.record_arm || (matches!(t.kind, soundcraft_model::TrackKind::Aux | soundcraft_model::TrackKind::Folder) && t.mixer.input.hardware_input_start().is_some()));
+        let monitoring = self.input.is_some() && self.session.tracks.iter().any(|t| t.mixer.input_monitor || t.mixer.record_arm || (matches!(t.kind, gdaw_model::TrackKind::Aux | gdaw_model::TrackKind::Folder) && t.mixer.input.hardware_input_start().is_some()));
         if !self.playing && !monitoring && self.audition_frames == 0 {
             self.mix.flush_parameters(&self.session);
             if let Some(input) = &self.input {
@@ -667,7 +667,7 @@ struct Side {
     old_sessions: Option<Receiver<Arc<Session>>>,
     retired_states: Option<Receiver<Box<PreparedPlayback>>>,
     retired_inputs: Option<Receiver<Box<PreparedInput>>>,
-    retired_previews: Option<Receiver<Arc<soundcraft_model::SourceAudio>>>,
+    retired_previews: Option<Receiver<Arc<gdaw_model::SourceAudio>>>,
     latest_session: Option<Arc<Session>>,
 }
 
@@ -867,7 +867,7 @@ impl Player {
         side: Mutex<Side>,
         gtx: Sender<Vec<Box<dyn Plugin>>>,
     ) -> Player {
-        let s = Arc::new(Session::new("Untitled", soundcraft_time::SampleRate::new(rate).unwrap_or_default()));
+        let s = Arc::new(Session::new("Untitled", gdaw_time::SampleRate::new(rate).unwrap_or_default()));
         Player::silent_clock_with(shared, tx, rx, s, side, gtx)
     }
 
@@ -884,7 +884,7 @@ impl Player {
         let mut state = AudioState::new(rx, Arc::clone(&shared), session, f64::from(rate), gtx);
         let fault = Arc::new(Fault::default());
         let failed = Arc::clone(&fault);
-        let spawn = std::thread::Builder::new().name("soundcraft-clock".into()).spawn(move || {
+        let spawn = std::thread::Builder::new().name("gdaw-clock".into()).spawn(move || {
             let mut buf = vec![0.0f32; 4096];
             let mut last = std::time::Instant::now();
             loop {
@@ -996,7 +996,7 @@ impl Player {
         self.side().editors.contains_key(&(track, slot))
     }
 
-    pub fn preview_sample(&self, audio: Arc<soundcraft_model::SourceAudio>) -> Result<(), String> {
+    pub fn preview_sample(&self, audio: Arc<gdaw_model::SourceAudio>) -> Result<(), String> {
         if self.silent { return Err("Choose an audio output to preview samples".into()); }
         self.send(Cmd::Preview(Some(audio))).map_err(|_| "Sample preview is busy; try again".into())
     }
@@ -1172,7 +1172,7 @@ impl Side {
             }
             self.rate = sr;
         }
-        let specs = soundcraft_mix::instance_specs(s);
+        let specs = gdaw_mix::instance_specs(s);
         let stale: Vec<(TrackId, usize)> = self.shadow.keys().filter(|k| !specs.iter().any(|x| (x.track, x.slot) == **k)).copied().collect();
         for k in stale {
             self.forget(k);
@@ -1184,11 +1184,11 @@ impl Side {
                 continue;
             }
             self.forget(key);
-            let made = soundcraft_mix::create_instance(&spec.id, spec.state.as_deref(), sr, BLOCK, spec.ch);
+            let made = gdaw_mix::create_instance(&spec.id, spec.state.as_deref(), sr, BLOCK, spec.ch);
             log::debug!("plugin instance for {:?} slot {}: {} ({} ch, created: {})", spec.track, spec.slot, spec.id, spec.ch, made.is_some());
             self.shadow.insert(key, (spec.id.clone(), spec.ch, made.is_some()));
             if made.is_none() { self.load_failures.push((spec.id.clone(), "The plugin could not be instantiated. Check its authorization, installation and compatibility, then retry.".into())); }
-            if let Some(soundcraft_mix::NewInstance { mut plugin, refused_state }) = made {
+            if let Some(gdaw_mix::NewInstance { mut plugin, refused_state }) = made {
                 self.layouts.insert(key, (plugin.has_sidechain(), plugin.output_bus_count().min(16)));
                 if let Some(e) = plugin.editor() {
                     self.editors.insert(key, e);
@@ -1398,7 +1398,7 @@ mod tests {
 
     #[test]
     fn audio_state_plays_and_stops_at_end() {
-        let s = Arc::new(soundcraft_model::Session::default());
+        let s = Arc::new(gdaw_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
             playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
@@ -1418,7 +1418,7 @@ mod tests {
 
     #[test]
     fn short_device_callbacks_render_short_mix_blocks() {
-        let s = Arc::new(soundcraft_model::Session::default());
+        let s = Arc::new(gdaw_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
             playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
@@ -1437,12 +1437,12 @@ mod tests {
 
     #[test]
     fn surround_main_maps_to_device_channels_or_folds_down() {
-        use soundcraft_model::{ChannelFormat, Clip, SourceAudio, SourceId, TrackKind};
-        let mut s = soundcraft_model::Session::default();
+        use gdaw_model::{ChannelFormat, Clip, SourceAudio, SourceId, TrackKind};
+        let mut s = gdaw_model::Session::default();
         s.outputs[0].format = ChannelFormat::Surround51;
         let t = s.add_track(TrackKind::Audio, ChannelFormat::Surround51, None);
         let chans: Vec<Vec<f32>> = (0..6).map(|c| vec![0.1 * (c + 1) as f32; 48_000]).collect();
-        s.pool.insert(SourceId(5), Arc::new(SourceAudio::new(soundcraft_audio_io::AudioBuffer { sample_rate: 48_000, channels: chans })));
+        s.pool.insert(SourceId(5), Arc::new(SourceAudio::new(gdaw_audio_io::AudioBuffer { sample_rate: 48_000, channels: chans })));
         let id = s.new_clip_id();
         s.track_mut(t).unwrap().playlist_mut().unwrap().clips.push(Clip::audio(id, "x", SourceId(5), 0, 0, 48_000));
         let s = Arc::new(s);
@@ -1476,8 +1476,8 @@ mod tests {
 
     #[test]
     fn instances_arrive_with_the_session_and_leave_through_the_return_channel() {
-        use soundcraft_model::{ChannelFormat, Insert, TrackKind};
-        let mut s = soundcraft_model::Session::default();
+        use gdaw_model::{ChannelFormat, Insert, TrackKind};
+        let mut s = gdaw_model::Session::default();
         let t = s.add_track(TrackKind::Audio, ChannelFormat::Stereo, None);
         s.track_mut(t).unwrap().mixer.inserts[1] = Some(Insert::new("clap:test.fake"));
         let s = Arc::new(s);
@@ -1491,25 +1491,25 @@ mod tests {
         });
         let (tx, rx) = channel();
         let (gtx, grx) = channel();
-        let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(soundcraft_model::Session::default()), 48_000.0, gtx);
-        let plugin = soundcraft_dsp::create("gain").unwrap();
+        let mut st = AudioState::new(rx, Arc::clone(&shared), Arc::new(gdaw_model::Session::default()), 48_000.0, gtx);
+        let plugin = gdaw_dsp::create("gain").unwrap();
         tx.send(Cmd::Session(Arc::clone(&s), vec![PreparedInstance { track: t, slot: 1, id: "clap:test.fake".into(), ch: 2, plugin }])).unwrap();
         let mut out = vec![0.0f32; 256];
         st.fill(&mut out, 2);
         assert!(grx.try_recv().is_err(), "nothing retired yet");
         // A session without the insert retires the instance to the return channel.
-        tx.send(Cmd::Session(Arc::new(soundcraft_model::Session::default()), Vec::new())).unwrap();
+        tx.send(Cmd::Session(Arc::new(gdaw_model::Session::default()), Vec::new())).unwrap();
         st.fill(&mut out, 2);
         assert_eq!(grx.try_recv().unwrap().len(), 1);
         // A sample-rate change rebuilds the engine without dropping plugins on this thread.
         tx.send(Cmd::Session(
             Arc::clone(&s),
-            vec![PreparedInstance { track: t, slot: 1, id: "clap:test.fake".into(), ch: 2, plugin: soundcraft_dsp::create("gain").unwrap() }],
+            vec![PreparedInstance { track: t, slot: 1, id: "clap:test.fake".into(), ch: 2, plugin: gdaw_dsp::create("gain").unwrap() }],
         ))
         .unwrap();
         st.fill(&mut out, 2);
         let mut s44 = (*s).clone();
-        s44.sample_rate = soundcraft_time::SampleRate::new(44_100).unwrap();
+        s44.sample_rate = gdaw_time::SampleRate::new(44_100).unwrap();
         tx.send(Cmd::Session(Arc::new(s44), Vec::new())).unwrap();
         st.fill(&mut out, 2);
         assert_eq!(grx.try_recv().unwrap().len(), 1);
@@ -1520,10 +1520,10 @@ mod tests {
         let mut side = Side::new(48_000.0, channel().1);
         let (a, b) = (TrackId(1), TrackId(2));
         side.states.insert((b, 0), Box::new(|| Some(b"b0".to_vec())));
-        side.states.insert((a, soundcraft_mix::INSTRUMENT_SLOT), Box::new(|| Some(b"synth".to_vec())));
+        side.states.insert((a, gdaw_mix::INSTRUMENT_SLOT), Box::new(|| Some(b"synth".to_vec())));
         side.states.insert((a, 3), Box::new(|| Some(b"a3".to_vec())));
         side.states.insert((a, 4), Box::new(|| None));
-        let want = vec![(a, 3, b"a3".to_vec()), (a, soundcraft_mix::INSTRUMENT_SLOT, b"synth".to_vec()), (b, 0, b"b0".to_vec())];
+        let want = vec![(a, 3, b"a3".to_vec()), (a, gdaw_mix::INSTRUMENT_SLOT, b"synth".to_vec()), (b, 0, b"b0".to_vec())];
         assert_eq!(side.capture_states(), want);
         side.forget((a, 3));
         assert_eq!(side.capture_states(), want[1..]);
@@ -1558,9 +1558,9 @@ mod tests {
 
     #[test]
     fn side_creates_each_missing_instance_once() {
-        use soundcraft_model::{ChannelFormat, Insert, TrackKind};
+        use gdaw_model::{ChannelFormat, Insert, TrackKind};
         let mut side = Side::new(48_000.0, channel().1);
-        let mut s = soundcraft_model::Session::default();
+        let mut s = gdaw_model::Session::default();
         let t = s.add_track(TrackKind::Audio, ChannelFormat::Mono, None);
         s.track_mut(t).unwrap().mixer.inserts[0] = Some(Insert::new("clap:does.not.exist"));
         s.track_mut(t).unwrap().mixer.inserts[1] = Some(Insert::new("gain"));
@@ -1585,13 +1585,13 @@ mod tests {
         });
         let (tx, rx) = channel();
         let (gtx, grx) = channel();
-        let mut st = AudioState::new(rx, shared, Arc::new(soundcraft_model::Session::default()), 48_000.0, gtx);
+        let mut st = AudioState::new(rx, shared, Arc::new(gdaw_model::Session::default()), 48_000.0, gtx);
         let mut side = Side::new(48_000.0, grx);
         side.return_old_sessions(&tx);
         let mut out = vec![0.0f32; 256];
         let mut watched = Vec::new();
         for _ in 0..3 * OLD_SESSIONS {
-            let s = Arc::new(soundcraft_model::Session::default());
+            let s = Arc::new(gdaw_model::Session::default());
             watched.push(Arc::downgrade(&s));
             side.collect_garbage();
             tx.send(Cmd::Session(s, Vec::new())).unwrap();
@@ -1605,7 +1605,7 @@ mod tests {
 
     #[test]
     fn looping_wraps() {
-        let s = Arc::new(soundcraft_model::Session::default());
+        let s = Arc::new(gdaw_model::Session::default());
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
             playing: AtomicBool::new(false), auditioning: AtomicBool::new(false),
@@ -1626,14 +1626,14 @@ mod tests {
 
     #[test]
     fn locate_while_playing_drops_the_old_position_audio() {
-        use soundcraft_model::{ChannelFormat, Clip, Insert, SourceAudio, SourceId, TrackKind};
+        use gdaw_model::{ChannelFormat, Clip, Insert, SourceAudio, SourceId, TrackKind};
         for (plugin, params) in [("compressor", &[("lookahead", 5.0), ("ratio", 1.0)][..]), ("room_reverb", &[][..])] {
-            let mut s = soundcraft_model::Session::default();
+            let mut s = gdaw_model::Session::default();
             s.edit.click = false;
             let t = s.add_track(TrackKind::Audio, ChannelFormat::Mono, None);
             s.pool.insert(
                 SourceId(5),
-                Arc::new(SourceAudio::new(soundcraft_audio_io::AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 4800]] })),
+                Arc::new(SourceAudio::new(gdaw_audio_io::AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 4800]] })),
             );
             let id = s.new_clip_id();
             let tr = s.track_mut(t).unwrap();
@@ -1671,8 +1671,8 @@ mod tests {
 
     #[test]
     fn explicitly_monitored_tracks_are_heard_and_metered_after_playback_stops() {
-        use soundcraft_model::{ChannelFormat, TrackKind};
-        let mut s = soundcraft_model::Session::default();
+        use gdaw_model::{ChannelFormat, TrackKind};
+        let mut s = gdaw_model::Session::default();
         let t = s.add_track(TrackKind::Audio, ChannelFormat::Mono, None);
         s.track_mut(t).unwrap().mixer.record_arm = true;
         s.track_mut(t).unwrap().mixer.input_monitor = true;
@@ -1706,8 +1706,8 @@ mod audition_transport_tests {
     #[test]
     fn audition_uses_stopped_monitor_mode_and_transport_commands_clear_its_timer() {
         let mut session = Session::default();
-        let track = session.add_track(soundcraft_model::TrackKind::Instrument, soundcraft_model::ChannelFormat::Stereo, None);
-        session.track_mut(track).unwrap().instrument = Some(soundcraft_model::Insert::new("drum_rack"));
+        let track = session.add_track(gdaw_model::TrackKind::Instrument, gdaw_model::ChannelFormat::Stereo, None);
+        session.track_mut(track).unwrap().instrument = Some(gdaw_model::Insert::new("drum_rack"));
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0), playing: AtomicBool::new(false), auditioning: AtomicBool::new(false), speed: AtomicU32::new(1000),
             meters: MeterMailbox::default(),
@@ -1741,16 +1741,16 @@ mod long_preview_lifetime_tests {
     #[test]
     fn tuned_previews_follow_the_device_rate_and_short_hits_do_not_cut_off_long_hits() {
         let mut session = Session::default();
-        let track = session.add_track(soundcraft_model::TrackKind::Instrument, soundcraft_model::ChannelFormat::Stereo, None);
-        let long = soundcraft_model::SourceId(800);
-        let short = soundcraft_model::SourceId(801);
-        session.pool.insert(long, Arc::new(soundcraft_model::SourceAudio::new(soundcraft_audio_io::AudioBuffer {
+        let track = session.add_track(gdaw_model::TrackKind::Instrument, gdaw_model::ChannelFormat::Stereo, None);
+        let long = gdaw_model::SourceId(800);
+        let short = gdaw_model::SourceId(801);
+        session.pool.insert(long, Arc::new(gdaw_model::SourceAudio::new(gdaw_audio_io::AudioBuffer {
             sample_rate:24_000, channels:vec![vec![0.25;72_000]],
         })));
-        session.pool.insert(short, Arc::new(soundcraft_model::SourceAudio::new(soundcraft_audio_io::AudioBuffer {
+        session.pool.insert(short, Arc::new(gdaw_model::SourceAudio::new(gdaw_audio_io::AudioBuffer {
             sample_rate:48_000, channels:vec![vec![0.25;4800]],
         })));
-        let mut rack = soundcraft_model::Insert::new("drum_rack");
+        let mut rack = gdaw_model::Insert::new("drum_rack");
         rack.pad_samples.insert(36,long);
         rack.pad_samples.insert(37,short);
         rack.params.insert("pad36.tune".into(),-12.0);
@@ -1792,7 +1792,7 @@ mod sample_browser_preview_tests {
         let mut state = AudioState::new(receiver, Arc::clone(&shared), Arc::new(Session::default()), 48_000.0, channel().0);
         let (retire, retired) = sync_channel(1);
         state.preview_retirement = Some(retire);
-        let audio = Arc::new(soundcraft_model::SourceAudio::new(soundcraft_audio_io::AudioBuffer { sample_rate: 24_000, channels: vec![vec![0.5; 4800]] }));
+        let audio = Arc::new(gdaw_model::SourceAudio::new(gdaw_audio_io::AudioBuffer { sample_rate: 24_000, channels: vec![vec![0.5; 4800]] }));
         let weak = Arc::downgrade(&audio);
         sender.send(Cmd::Preview(Some(audio))).unwrap();
         state.drain();

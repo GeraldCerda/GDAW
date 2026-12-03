@@ -44,10 +44,10 @@ jobs:
           cache-on-failure: true
       - name: Build native desktop binary
         run: |
-          cargo +stable build --locked --release --target aarch64-apple-darwin -p soundcraft -p soundcraft-cli
-          test -x target/aarch64-apple-darwin/release/soundcraft
-          file target/aarch64-apple-darwin/release/soundcraft
-          test -x target/aarch64-apple-darwin/release/soundcraft-cli
+          cargo +stable build --locked --release --target aarch64-apple-darwin -p gdaw -p gdaw-cli
+          test -x target/aarch64-apple-darwin/release/gdaw
+          file target/aarch64-apple-darwin/release/gdaw
+          test -x target/aarch64-apple-darwin/release/gdaw-cli
       - name: Build and inspect Apple Silicon installer
         run: |
           bash packaging/macos/package.sh --arch aarch64 --skip-build

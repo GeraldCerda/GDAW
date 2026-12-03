@@ -1,7 +1,7 @@
 //! Finding VST3 plugins on disk (safe, pure `std::fs`), resolving bundles to their binaries and
-//! mapping VST3 sub-categories to SoundCraft categories.
+//! mapping VST3 sub-categories to GDAW categories.
 
-use soundcraft_dsp::Category;
+use gdaw_dsp::Category;
 use std::path::{Path, PathBuf};
 
 /// Directory recursion limit while scanning (vendors nest folders, never deeply).
@@ -90,11 +90,24 @@ pub fn is_vst3_path(p: &Path) -> bool {
 
 /// Recursively collects `.vst3` bundles and files under `dirs` (missing directories are skipped).
 /// A `.vst3` directory is a bundle and is not descended into. The result is sorted and deduplicated.
+fn is_unused_plugin_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        name.eq_ignore_ascii_case("Unused")
+            || name.eq_ignore_ascii_case("UAD Unused")
+            || name.eq_ignore_ascii_case("VST3 Unused")
+            || name.eq_ignore_ascii_case("Plug-Ins Unused")
+    })
+}
+
 pub fn find_bundles(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut budget = MAX_ENTRIES;
     for directory in dirs {
+        if is_unused_plugin_path(directory) {
+            continue;
+        }
         let mut found = Vec::new();
         if is_vst3_path(directory) && directory.exists() { found.push(directory.clone()); }
         else { walk(directory, 0, &mut found, &mut budget); }
@@ -118,6 +131,9 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, budget: &mut usize) {
         }
         *budget -= 1;
         let p = entry.path();
+        if is_unused_plugin_path(&p) {
+            continue;
+        }
         // `metadata` follows symlinks (plugins are often symlinked in); errors are skipped.
         let Ok(md) = std::fs::metadata(&p) else { continue };
         if is_vst3_path(&p) {
@@ -204,7 +220,7 @@ pub fn split_sub_categories(s: &str) -> Vec<String> {
     s.split('|').map(str::trim).filter(|t| !t.is_empty()).take(32).map(str::to_string).collect()
 }
 
-/// Maps VST3 sub-categories (`Fx|EQ`, `Instrument|Synth`, …) to a SoundCraft insert-menu category.
+/// Maps VST3 sub-categories (`Fx|EQ`, `Instrument|Synth`, …) to a GDAW insert-menu category.
 pub fn category_from_sub_categories<S: AsRef<str>>(subs: &[S]) -> Category {
     let has = |names: &[&str]| subs.iter().any(|f| names.iter().any(|n| f.as_ref().eq_ignore_ascii_case(n)));
     if is_instrument(subs) {
@@ -238,7 +254,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("soundcraft-vst3-scan-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("gdaw-vst3-scan-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -254,6 +270,9 @@ mod tests {
         std::fs::create_dir_all(d.join("c.vst3/Contents/MacOS")).unwrap();
         std::fs::write(d.join("c.vst3/Contents/MacOS/c"), b"x").unwrap();
         std::fs::write(d.join("c.vst3/Contents/inner.vst3"), b"x").unwrap();
+        std::fs::create_dir_all(d.join("vendor/UAD Unused")).unwrap();
+        std::fs::write(d.join("vendor/UAD Unused/Disabled.vst3"), b"x").unwrap();
+        assert!(find_bundles(&[d.join("vendor/UAD Unused")]).is_empty());
         let found = find_bundles(&[d.clone(), d.join("missing")]);
         let names: Vec<String> = found.iter().map(|p| p.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, vec!["a.vst3", "c.vst3", "vendor/sub/B.VST3"]);

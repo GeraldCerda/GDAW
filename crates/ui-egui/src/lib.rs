@@ -1,6 +1,6 @@
-//! SoundCraft's egui user interface.
+//! GDAW's egui user interface.
 //!
-//! The UI is a thin shell over [`soundcraft_engine::Engine`]: it draws engine state and acts by
+//! The UI is a thin shell over [`gdaw_engine::Engine`]: it draws engine state and acts by
 //! executing commands. It can be replaced without touching anything below it.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -42,11 +42,11 @@ pub mod widgets;
 pub mod windows;
 
 use serde_json::{Value, json};
-use soundcraft_engine::{Engine, TransportRequest};
-use soundcraft_model::{TrackId, TrackKind};
-use soundcraft_playback::record::Trouble;
-use soundcraft_playback::{OutputTrouble, Player};
-use soundcraft_time::{Range, Samples};
+use gdaw_engine::{Engine, TransportRequest};
+use gdaw_model::{TrackId, TrackKind};
+use gdaw_playback::record::Trouble;
+use gdaw_playback::{OutputTrouble, Player};
+use gdaw_time::{Range, Samples};
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 
@@ -108,7 +108,7 @@ pub struct UiState {
     pub show_configurations: bool,
     pub show_playback_engine: bool,
     /// The audio device choice (Setup › Playback Engine), kept with the preferences: per machine.
-    pub audio: soundcraft_playback::AudioConfig,
+    pub audio: gdaw_playback::AudioConfig,
     /// The Mix window lives in its own native window (Window › Mix in Separate Window); the main
     /// window then always shows Edit.
     pub mix_separate: bool,
@@ -185,7 +185,7 @@ impl Default for UiState {
             show_workspace: false,
             show_configurations: false,
             show_playback_engine: false,
-            audio: soundcraft_playback::AudioConfig::default(),
+            audio: gdaw_playback::AudioConfig::default(),
             mix_separate: false,
             show_io_setup: false,
             show_shortcuts: false,
@@ -252,7 +252,7 @@ pub struct MeterDisplay {
     pub hold_age: f32,
     pub clip: bool,
     pub gr: f32,
-    /// [`soundcraft_mix::PluginFailures::count`] as last seen.
+    /// [`gdaw_mix::PluginFailures::count`] as last seen.
     pub plugin_failures: u32,
 }
 
@@ -260,14 +260,14 @@ pub struct MeterDisplay {
 #[derive(Debug, Clone)]
 pub enum Gesture {
     Select { track: TrackId, anchor: Samples, tracks: Vec<TrackId> },
-    MoveClips { clips: Vec<soundcraft_model::ClipId>, grab_at: Samples, delta: Samples, from_track: TrackId, to_track: TrackId },
-    TrimStart { clip: soundcraft_model::ClipId, track: TrackId, to: Samples },
-    TrimEnd { clip: soundcraft_model::ClipId, track: TrackId, to: Samples },
-    Fade { clip: soundcraft_model::ClipId, track: TrackId, fade_in: bool, to: Samples },
-    FadeCurve { clip: soundcraft_model::ClipId, fade_in: bool, curvature: f32, anchor: (f32, f32), height: f32 },
+    MoveClips { clips: Vec<gdaw_model::ClipId>, grab_at: Samples, delta: Samples, from_track: TrackId, to_track: TrackId },
+    TrimStart { clip: gdaw_model::ClipId, track: TrackId, to: Samples },
+    TrimEnd { clip: gdaw_model::ClipId, track: TrackId, to: Samples },
+    Fade { clip: gdaw_model::ClipId, track: TrackId, fade_in: bool, to: Samples },
+    FadeCurve { clip: gdaw_model::ClipId, fade_in: bool, curvature: f32, anchor: (f32, f32), height: f32 },
     Scrub { last: Samples },
     Fader { track: TrackId, start_db: f32 },
-    ClipGain { clip: soundcraft_model::ClipId, track: TrackId, pos: f32, anchor: (f32, f32), fine: bool, fader_bottom: egui::Pos2 },
+    ClipGain { clip: gdaw_model::ClipId, track: TrackId, pos: f32, anchor: (f32, f32), fine: bool, fader_bottom: egui::Pos2 },
     Pencil { track: TrackId, points: Vec<(Samples, f32)> },
     MidiClip { track: TrackId, from: Samples, to: Samples },
     ZoomBox { start: f32 },
@@ -284,7 +284,7 @@ pub struct SoundApp {
     recent_checked: Option<(f64, Vec<String>, Vec<bool>)>,
     pub player: Option<Player>,
     /// Input capture, opened on first record.
-    pub recorder: Option<soundcraft_playback::record::Recorder>,
+    pub recorder: Option<gdaw_playback::record::Recorder>,
     record_start: Samples,
     /// Punch range to trim the take to (pre/post-roll recordings).
     punch: Option<Range>,
@@ -292,7 +292,7 @@ pub struct SoundApp {
     /// Input this take lost to a slow disk, as last reported (ms).
     lost_shown: u64,
     /// Where the takes being recorded go, autosaved with the session so a crash can't lose them.
-    take_plan: Option<soundcraft_engine::io::Recording>,
+    take_plan: Option<gdaw_engine::io::Recording>,
     pub ui: UiState,
     pub audio_health_report: Option<Result<Value, String>>,
     pub services: Services,
@@ -301,11 +301,11 @@ pub struct SoundApp {
     /// Folder for crash-recovery autosaves (native apps set it).
     pub autosave_dir: Option<std::path::PathBuf>,
     /// Writes the open session's autosaves in the background, once there is something to write.
-    autosaver: Option<soundcraft_engine::autosave::Autosaver>,
+    autosaver: Option<gdaw_engine::autosave::Autosaver>,
     /// The document revision last handed to the autosaver (0 once that autosave is stale).
     autosaved_rev: u64,
     /// Unsaved work that earlier runs left in the autosave folder, offered for recovery.
-    pub leftovers: Vec<soundcraft_engine::autosave::Leftover>,
+    pub leftovers: Vec<gdaw_engine::autosave::Leftover>,
     /// The document revision last autosaved after a caught panic.
     panic_rev: u64,
     /// Folder for user plugin presets (native apps set it).
@@ -318,7 +318,7 @@ pub struct SoundApp {
     input_meter_routes: HashMap<TrackId, (usize, usize)>,
     pub main_meter: MeterDisplay,
     /// Reused multichannel snapshot; populated at an adaptive rate by `logic`.
-    meter_snapshot: soundcraft_playback::MeterSnapshot,
+    meter_snapshot: gdaw_playback::MeterSnapshot,
     pub gesture: Option<Gesture>,
     pub edit_layout: edit_window::EditLayout,
     pub midi: midi_editor::MidiEditorState,
@@ -354,7 +354,7 @@ pub struct SoundApp {
     touched: std::collections::HashSet<TrackId>,
     /// The pass's last point; `i64::MIN` after a stop or a jump, so the next point erases nothing it skipped.
     last_write_at: Samples,
-    touch_baselines: std::collections::HashMap<TrackId, soundcraft_model::AutomationLane>,
+    touch_baselines: std::collections::HashMap<TrackId, gdaw_model::AutomationLane>,
     parameter_automation: parameter_automation::ParameterAutomation,
     pending_editors: Vec<(TrackId, usize, u8)>,
     pub frame_ms: f32,
@@ -363,8 +363,8 @@ pub struct SoundApp {
     /// Movies for the Video window and Video track (decoded in the background).
     pub video: video_track::VideoPool,
     /// The Bounce Mix in progress, rendered a slice per frame.
-    pub bounce: Option<soundcraft_engine::io::Bounce>,
-    pub exchange: Option<soundcraft_engine::exchange::Exchange>,
+    pub bounce: Option<gdaw_engine::io::Bounce>,
+    pub exchange: Option<gdaw_engine::exchange::Exchange>,
     /// Test-only: owns the process-wide palette lock while this app exists, so frames painted
     /// and colour assertions in one test can never straddle another test's palette change.
     #[cfg(test)]
@@ -412,7 +412,7 @@ impl SoundApp {
             input_error: None,
             input_meter_routes: HashMap::new(),
             main_meter: MeterDisplay::default(),
-            meter_snapshot: soundcraft_playback::MeterSnapshot::default(),
+            meter_snapshot: gdaw_playback::MeterSnapshot::default(),
             gesture: None,
             edit_layout: edit_window::EditLayout::default(),
             midi: midi_editor::MidiEditorState::default(),
@@ -463,7 +463,7 @@ impl SoundApp {
         let Some(track) = result.get("track").and_then(Value::as_u64).map(TrackId) else { return };
         let visual = result.get("slot").and_then(Value::as_u64).and_then(|slot| usize::try_from(slot).ok())
             .or_else(|| self.engine.session().track(track).and_then(|track| track.instrument_insert_slot())).unwrap_or(0);
-        let address = if self.engine.session().track(track).is_some_and(|track| track.instrument_insert_slot() == Some(visual)) { soundcraft_mix::INSTRUMENT_SLOT } else { visual };
+        let address = if self.engine.session().track(track).is_some_and(|track| track.instrument_insert_slot() == Some(visual)) { gdaw_mix::INSTRUMENT_SLOT } else { visual };
         self.browser.selected_device = Some((track, address));
         self.browser.folded_devices.remove(&(track, address));
         if !self.pending_editors.iter().any(|(id, slot, _)| *id == track && *slot == address) { self.pending_editors.push((track, address, 0)); }
@@ -472,9 +472,9 @@ impl SoundApp {
     fn open_pending_editors(&mut self, ctx: &egui::Context) {
         let requests = std::mem::take(&mut self.pending_editors);
         for (track, slot, attempt) in requests {
-            let insert = self.engine.session().track(track).and_then(|track| if slot == soundcraft_mix::INSTRUMENT_SLOT { track.instrument.as_ref() } else { track.mixer.inserts.get(slot).and_then(Option::as_ref) });
+            let insert = self.engine.session().track(track).and_then(|track| if slot == gdaw_mix::INSTRUMENT_SLOT { track.instrument.as_ref() } else { track.mixer.inserts.get(slot).and_then(Option::as_ref) });
             let Some(insert) = insert else { continue };
-            let hosted = soundcraft_mix::is_third_party(&insert.plugin);
+            let hosted = gdaw_mix::is_third_party(&insert.plugin);
             if hosted {
                 if let Some(player) = &self.player {
                     if player.has_editor(track, slot) {
@@ -504,7 +504,7 @@ impl SoundApp {
         }
         if id == "file.export_exchange" {
             if self.exchange.is_some() || self.bounce.is_some() { return Err("Finish or cancel the running export first".into()); }
-            return match soundcraft_engine::exchange::Exchange::new(&self.engine, &params) {
+            return match gdaw_engine::exchange::Exchange::new(&self.engine, &params) {
                 Ok(job) => { self.exchange = Some(job); Ok(serde_json::json!({"started": true})) }
                 Err(error) => { self.ui.status = error.to_string(); Err(error.to_string()) }
             };
@@ -515,7 +515,7 @@ impl SoundApp {
                 if matches!(id, "mix.insert_move" | "mix.insert_before" | "mix.device_replace") {
                     let reset: Vec<_> = v.get("reset").and_then(Value::as_array).into_iter().flatten().filter_map(|entry| {
                         let track = TrackId(entry["track"].as_u64()?);
-                        let slot = if entry["instrument"].as_bool() == Some(true) { soundcraft_mix::INSTRUMENT_SLOT } else { usize::try_from(entry["slot"].as_u64()?).ok()? };
+                        let slot = if entry["instrument"].as_bool() == Some(true) { gdaw_mix::INSTRUMENT_SLOT } else { usize::try_from(entry["slot"].as_u64()?).ok()? };
                         Some((track, slot))
                     }).collect();
                     if let Some(player) = &self.player { player.invalidate_plugin_slots(&reset); }
@@ -557,7 +557,7 @@ impl SoundApp {
             }
             Err(e) => {
                 if matches!(id, "mix.insert" | "mix.insert_before" | "mix.instrument") {
-                    if let Some(plugin) = params.get("plugin").and_then(Value::as_str).filter(|plugin| soundcraft_mix::is_third_party(plugin)) {
+                    if let Some(plugin) = params.get("plugin").and_then(Value::as_str).filter(|plugin| gdaw_mix::is_third_party(plugin)) {
                         if crate::mix_window::plugin_info(plugin).is_none() { crate::devices::exclude_plugin(self, plugin, "Could not load this plugin. Check authorization or compatibility, then retry from Unavailable / hidden."); }
                     }
                 }
@@ -683,9 +683,9 @@ impl SoundApp {
         self.plan_recording(takes, cycle);
     }
 
-    fn plan_recording(&mut self, takes: Vec<soundcraft_engine::io::Take>, cycle: Option<Range>) {
+    fn plan_recording(&mut self, takes: Vec<gdaw_engine::io::Take>, cycle: Option<Range>) {
         let rate = self.recorder.as_ref().map_or(0, |r| r.sample_rate);
-        self.take_plan = Some(soundcraft_engine::io::Recording { start: self.record_start, pass: cycle.map(|range| range.len()), cycle, punch: self.punch, rate, takes });
+        self.take_plan = Some(gdaw_engine::io::Recording { start: self.record_start, pass: cycle.map(|range| range.len()), cycle, punch: self.punch, rate, takes });
         if let Some(root) = self.autosave_dir.clone() {
             self.queue_autosave(root);
         }
@@ -693,11 +693,11 @@ impl SoundApp {
 
     /// Arm the input for the record-enabled tracks; a session never saved records into its
     /// autosave folder. Returns the takes it records.
-    fn arm_recorder(&mut self) -> Result<Vec<soundcraft_engine::io::Take>, String> {
-        let name = soundcraft_engine::io::sanitize_name(&self.engine.session().name);
+    fn arm_recorder(&mut self) -> Result<Vec<gdaw_engine::io::Take>, String> {
+        let name = gdaw_engine::io::sanitize_name(&self.engine.session().name);
         let unsaved_dir = self.autosave_dir.as_ref().map_or_else(std::env::temp_dir, |d| d.join(name));
         let Some(r) = &mut self.recorder else { return Err("no audio input device".into()) };
-        let plan = soundcraft_engine::io::plan_takes(&self.engine, &unsaved_dir, r.channels);
+        let plan = gdaw_engine::io::plan_takes(&self.engine, &unsaved_dir, r.channels);
         if plan.is_empty() {
             return Err("no audio track is record-enabled".into());
         }
@@ -712,7 +712,7 @@ impl SoundApp {
         }
         let takes = plan
             .iter()
-            .map(|(track, inputs, path)| soundcraft_engine::io::Take { track: *track, path: path.clone(), channels: inputs.len() })
+            .map(|(track, inputs, path)| gdaw_engine::io::Take { track: *track, path: path.clone(), channels: inputs.len() })
             .collect();
         r.arm(plan)?;
         Ok(takes)
@@ -723,8 +723,8 @@ impl SoundApp {
     pub fn capture_plugin_states(&mut self) {
         let Some(p) = &self.player else { return };
         for (t, slot, data) in p.capture_states() {
-            let slot = if slot == soundcraft_mix::INSTRUMENT_SLOT { json!("instrument") } else { json!(slot) };
-            let state = soundcraft_model::b64::encode(&data);
+            let slot = if slot == gdaw_mix::INSTRUMENT_SLOT { json!("instrument") } else { json!(slot) };
+            let state = gdaw_model::b64::encode(&data);
             if let Err(e) = self.engine.execute("mix.insert_state", &json!({"track": t.0, "slot": slot, "state": state})) {
                 log::warn!("storing plugin state: {e}");
             }
@@ -736,8 +736,8 @@ impl SoundApp {
         let edits = self.player.as_ref().map_or_else(Vec::new, Player::idle);
         for (t, slot, param, value) in edits {
             if self.browser.configuring.contains(&(t, slot)) {
-                let visual = if slot == soundcraft_mix::INSTRUMENT_SLOT { self.engine.session().track(t).and_then(|track| track.instrument_insert_slot()) } else { Some(slot) };
-                let insert = self.engine.session().track(t).and_then(|track| if slot == soundcraft_mix::INSTRUMENT_SLOT { track.instrument.as_ref() } else { track.mixer.inserts.get(slot).and_then(Option::as_ref) });
+                let visual = if slot == gdaw_mix::INSTRUMENT_SLOT { self.engine.session().track(t).and_then(|track| track.instrument_insert_slot()) } else { Some(slot) };
+                let insert = self.engine.session().track(t).and_then(|track| if slot == gdaw_mix::INSTRUMENT_SLOT { track.instrument.as_ref() } else { track.mixer.inserts.get(slot).and_then(Option::as_ref) });
                 if let (Some(visual), Some(insert)) = (visual, insert) {
                     if insert.controls.parameters.len() < 64 && !insert.controls.parameters.contains(&param) {
                         let mut parameters = insert.controls.parameters.clone();
@@ -746,13 +746,13 @@ impl SoundApp {
                     }
                 }
             }
-            if slot == soundcraft_mix::INSTRUMENT_SLOT {
+            if slot == gdaw_mix::INSTRUMENT_SLOT {
                 let _ = self.engine.execute_merged("mix.instrument_param",
                     &json!({"track":t.0,"param":param,"value":value}),
                     &format!("instrument:{}:{param}",t.0));
                 continue;
             }
-            if let Some((note, index)) = soundcraft_mix::decode_drum_pad_slot(slot) {
+            if let Some((note, index)) = gdaw_mix::decode_drum_pad_slot(slot) {
                 let _ = self.engine.execute_merged("mix.drum_pad_effect",
                     &json!({"track":t.0,"note":note,"slot":index,"action":"param","param":param,"value":value}),
                     &format!("pad-effect:{}:{note}:{index}:{param}", t.0));
@@ -779,7 +779,7 @@ impl SoundApp {
     /// Autosave a modified session within a second of every change, also while recording. The
     /// plugins' own state reaches the session every two minutes (`autosave`).
     fn autosave_changes(&mut self) {
-        if let Some(e) = self.autosaver.as_ref().and_then(soundcraft_engine::autosave::Autosaver::failure) {
+        if let Some(e) = self.autosaver.as_ref().and_then(gdaw_engine::autosave::Autosaver::failure) {
             self.ui.status = format!("Autosave failed: {e}");
         }
         if self.autosave_dir.is_none() || self.engine.revision == self.autosaved_rev {
@@ -796,7 +796,7 @@ impl SoundApp {
     /// Hand the session to the autosaver for its folder under `root`.
     fn queue_autosave(&mut self, root: std::path::PathBuf) {
         self.autosaved_rev = self.engine.revision;
-        let w = self.autosaver.get_or_insert_with(|| soundcraft_engine::autosave::Autosaver::new(root));
+        let w = self.autosaver.get_or_insert_with(|| gdaw_engine::autosave::Autosaver::new(root));
         w.write(self.engine.session_arc(), self.engine.path.clone(), self.take_plan.clone());
     }
 
@@ -824,7 +824,7 @@ impl SoundApp {
     }
 
     /// Done with the open session. Unsaved changes stay in its autosave folder for the next
-    /// launch, unless the user quit with SoundCraft's Quit; a take still recording is finished
+    /// launch, unless the user quit with GDAW's Quit; a take still recording is finished
     /// and always stays.
     pub fn close_autosave(&mut self) {
         let recording = self.engine.transport.recording;
@@ -851,23 +851,23 @@ impl SoundApp {
         self.panic_rev = self.engine.revision;
         let saved = self.engine.is_dirty() && self.write_autosave();
         self.ui.status = if saved {
-            "SoundCraft hit an internal error (see the log). Your changes were autosaved: save them, then restart SoundCraft.".into()
+            "GDAW hit an internal error (see the log). Your changes were autosaved: save them, then restart GDAW.".into()
         } else {
-            "SoundCraft hit an internal error (see the log). Restart SoundCraft to be safe.".into()
+            "GDAW hit an internal error (see the log). Restart GDAW to be safe.".into()
         };
     }
 
     /// Replace the open session with unsaved work an earlier run left behind.
-    pub fn recover(&mut self, left: &soundcraft_engine::autosave::Leftover) {
+    pub fn recover(&mut self, left: &gdaw_engine::autosave::Leftover) {
         if self.engine.transport.recording {
             self.ui.status = "Stop recording before recovering other work.".into();
             return;
         }
         self.close_autosave();
-        match soundcraft_engine::autosave::recover(&mut self.engine, left) {
+        match gdaw_engine::autosave::recover(&mut self.engine, left) {
             Ok(missing) => {
                 if self.write_autosave() {
-                    soundcraft_engine::autosave::discard(left);
+                    gdaw_engine::autosave::discard(left);
                 }
                 self.ui.status = match missing.len() {
                     0 => format!("Recovered “{}”. Save it to keep the changes.", left.name),
@@ -906,7 +906,7 @@ impl SoundApp {
     /// transport position, and keeps it as `ui.audio`. Plugin instances and their editors are
     /// recreated with the new player. Refused while recording, which would lose the take; `ui.audio`
     /// then stays the configuration of the open device.
-    pub fn apply_audio_config(&mut self, cfg: soundcraft_playback::AudioConfig) -> Result<(), String> {
+    pub fn apply_audio_config(&mut self, cfg: gdaw_playback::AudioConfig) -> Result<(), String> {
         if self.engine.transport.recording {
             return Err("stop recording before changing the audio device".into());
         }
@@ -923,7 +923,7 @@ impl SoundApp {
         self.input_error = None;
         self.input_meters.clear();
         self.input_meter_routes.clear();
-        let player = soundcraft_playback::Player::with_config(self.engine.session_arc(), &self.ui.audio);
+        let player = gdaw_playback::Player::with_config(self.engine.session_arc(), &self.ui.audio);
         player.locate(at);
         self.player = Some(player);
         if self.engine.session().tracks.iter().any(physical_input_track) {
@@ -978,7 +978,7 @@ impl SoundApp {
         if self.recorder.is_some() || self.recorder_failed || self.player.is_none() {
             return;
         }
-        match soundcraft_playback::record::Recorder::open_with(&self.ui.audio) {
+        match gdaw_playback::record::Recorder::open_with(&self.ui.audio) {
             Ok(r) => {
                 if let Some(p) = &self.player {
                     p.set_input(std::sync::Arc::clone(&r.monitor));
@@ -1002,7 +1002,7 @@ impl SoundApp {
         let (cause, then) = match trouble {
             OutputTrouble::Bug => (
                 "the audio engine hit an internal error (see the log)".to_string(),
-                "Use Reconnect audio device in Setup ▸ Playback Engine, or restart SoundCraft.",
+                "Use Reconnect audio device in Setup ▸ Playback Engine, or restart GDAW.",
             ),
             OutputTrouble::Gone => {
                 (format!("“{name}” was disconnected"), "Plug it back in, then use Reconnect audio device in Setup ▸ Playback Engine.")
@@ -1086,7 +1086,7 @@ impl SoundApp {
         let (takes, problem) = r.finish();
         let capture_clock = r.first_capture_clock();
         let tracks = takes.len().max(1);
-        let mut plan = plan.unwrap_or_else(|| soundcraft_engine::io::Recording {
+        let mut plan = plan.unwrap_or_else(|| gdaw_engine::io::Recording {
             start: self.record_start,
             pass: None,
             cycle: None,
@@ -1097,7 +1097,7 @@ impl SoundApp {
         if let Some(position) = capture_clock.and_then(|clock| self.player.as_ref().and_then(|player| player.recording_position_at(clock))) { plan.start = position; }
         self.punch = None;
         self.autosaved_rev = 0;
-        let ids = soundcraft_engine::io::place_recording(&mut self.engine, &plan, takes);
+        let ids = gdaw_engine::io::place_recording(&mut self.engine, &plan, takes);
         self.ui.status =
             if plan.pass.is_some() { format!("Loop-recorded {} take(s)", ids.len() / tracks) } else { format!("Recorded {} clip(s)", ids.len()) };
         if let Some(p) = problem {
@@ -1111,7 +1111,7 @@ impl SoundApp {
     /// automation since the previous one, and Stop writes a last point. A pass and whatever is
     /// dragged during it, its fader included, are one undo step.
     fn write_automation(&mut self, ctx: &egui::Context) {
-        use soundcraft_model::AutomationMode as M;
+        use gdaw_model::AutomationMode as M;
         const PASS: &str = "automation_pass";
         let playing = self.is_playing();
         let may_write =
@@ -1134,8 +1134,8 @@ impl SoundApp {
         };
         for track in &self.engine.session().tracks {
             if dragging && fader_track == Some(track.id) && !self.touched.contains(&track.id) {
-                let mut lane = track.lane(&soundcraft_model::AutoParam::Volume).cloned()
-                    .unwrap_or_else(|| soundcraft_model::AutomationLane::new(soundcraft_model::AutoParam::Volume));
+                let mut lane = track.lane(&gdaw_model::AutoParam::Volume).cloned()
+                    .unwrap_or_else(|| gdaw_model::AutomationLane::new(gdaw_model::AutoParam::Volume));
                 if lane.points.is_empty() {
                     let initial = match &self.gesture { Some(Gesture::Fader { start_db, .. }) => *start_db, _ => track.mixer.volume_db };
                     lane.set_point(0, initial);
@@ -1547,15 +1547,15 @@ impl SoundApp {
     }
 }
 
-fn physical_input_track(track: &soundcraft_model::Track) -> bool {
+fn physical_input_track(track: &gdaw_model::Track) -> bool {
     matches!(track.kind, TrackKind::Audio | TrackKind::Aux | TrackKind::Folder) && !track.inactive && track.mixer.input.hardware_input_start().is_some()
 }
 
-fn raw_input_on_track_meter(track: &soundcraft_model::Track, playing: bool) -> bool {
+fn raw_input_on_track_meter(track: &gdaw_model::Track, playing: bool) -> bool {
     physical_input_track(track) && !track.mixer.input_monitor && (!playing || track.mixer.record_arm)
 }
 
-fn input_meter_peak(track: &soundcraft_model::Track, peaks: &[f32]) -> [f32; 2] {
+fn input_meter_peak(track: &gdaw_model::Track, peaks: &[f32]) -> [f32; 2] {
     let Some(first) = track.mixer.input.hardware_input_start() else { return [0.0; 2] };
     if first.checked_add(track.channels()).is_none_or(|end| end > peaks.len()) {
         return [0.0; 2];
@@ -1593,11 +1593,11 @@ fn feed_meter(d: &mut MeterDisplay, peak: [f32; 2], gr: f32, dt: f32) {
 }
 
 /// The status line naming the plugin in `slot` (an insert index or
-/// [`soundcraft_mix::INSTRUMENT_SLOT`]), which the engine took out of the signal path.
-fn failed_plugin_status(s: &soundcraft_model::Session, track: TrackId, slot: usize) -> Option<String> {
+/// [`gdaw_mix::INSTRUMENT_SLOT`]), which the engine took out of the signal path.
+fn failed_plugin_status(s: &gdaw_model::Session, track: TrackId, slot: usize) -> Option<String> {
     let t = s.track(track)?;
-    let ins = if slot == soundcraft_mix::INSTRUMENT_SLOT { t.instrument.as_ref() }
-        else if let Some((note, slot)) = soundcraft_mix::decode_drum_pad_slot(slot) {
+    let ins = if slot == gdaw_mix::INSTRUMENT_SLOT { t.instrument.as_ref() }
+        else if let Some((note, slot)) = gdaw_mix::decode_drum_pad_slot(slot) {
             t.instrument.as_ref()?.pad_effects.get(&note)?.get(slot)?.as_ref()
         } else { t.mixer.inserts.get(slot)?.as_ref() }?;
     let name = crate::mix_window::plugin_info(&ins.plugin).map_or(ins.plugin.as_str(), |p| p.name);
@@ -1608,11 +1608,11 @@ fn failed_plugin_status(s: &soundcraft_model::Session, track: TrackId, slot: usi
 mod tests {
     use super::{Services, SoundApp, automation_step_due, input_meter_peak};
     use serde_json::json;
-    use soundcraft_model::{TrackId, TrackKind};
+    use gdaw_model::{TrackId, TrackKind};
 
     #[test]
     fn arrangement_play_continues_past_the_selection_and_record_off_keeps_playing() {
-        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::Engine::default(), None, Services::default());
         app.engine.execute("edit.select", &json!({"start": 1_000, "end": 2_000})).unwrap();
         app.engine.execute("transport.play", &json!({})).unwrap();
         app.handle_transport(0.1);
@@ -1627,7 +1627,7 @@ mod tests {
 
     #[test]
     fn arrangement_loop_changes_during_playback_without_restarting_at_selection() {
-        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::Engine::default(), None, Services::default());
         app.engine.execute("transport.loop", &json!({"start": 0, "end": 48_000})).unwrap();
         app.engine.execute("transport.play", &json!({})).unwrap();
         app.handle_transport(0.1);
@@ -1637,12 +1637,12 @@ mod tests {
         app.handle_transport(0.01);
         assert!(app.position() >= before);
         assert!(app.position() < 20_000);
-        assert_eq!(app.engine.session().edit.arrangement_loop, Some(soundcraft_time::Range::new(0, 48_000)));
+        assert_eq!(app.engine.session().edit.arrangement_loop, Some(gdaw_time::Range::new(0, 48_000)));
     }
 
     #[test]
     fn unarmed_physical_inputs_meter_without_enabling_monitoring() {
-        let engine = soundcraft_engine::Engine::new(soundcraft_engine::starter_session("Input", soundcraft_model::time::SampleRate::HZ_48000));
+        let engine = gdaw_engine::Engine::new(gdaw_engine::starter_session("Input", gdaw_model::time::SampleRate::HZ_48000));
         let mut app = SoundApp::new(engine, None, Services::default());
         let track = app.engine.session().track_by_name("Audio 1").unwrap().id;
         let display = app.update_input_meters(Some(&[0.5]), 1.0 / 60.0);
@@ -1661,7 +1661,7 @@ mod tests {
 
     #[test]
     fn input_routing_changes_clear_stale_peaks_and_none_removes_the_meter() {
-        let engine = soundcraft_engine::Engine::new(soundcraft_engine::starter_session("Input", soundcraft_model::time::SampleRate::HZ_48000));
+        let engine = gdaw_engine::Engine::new(gdaw_engine::starter_session("Input", gdaw_model::time::SampleRate::HZ_48000));
         let mut app = SoundApp::new(engine, None, Services::default());
         let track = app.engine.session().track_by_name("Audio 1").unwrap().id;
         app.update_input_meters(Some(&[0.8, 0.0]), 1.0 / 60.0);
@@ -1681,7 +1681,7 @@ mod tests {
             ("session.new", json!({"template": "demo"})),
             ("session.close", json!({})),
         ] {
-            let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+            let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
             app.run("transport.play", json!({"from": 48_000})).unwrap();
             app.handle_transport(0.25);
             assert!(app.is_playing());
@@ -1703,19 +1703,19 @@ mod tests {
 
     #[test]
     fn the_status_names_a_plugin_the_engine_took_out() {
-        use soundcraft_model::{ChannelFormat, Insert, TrackKind};
-        let mut s = soundcraft_model::Session::default();
+        use gdaw_model::{ChannelFormat, Insert, TrackKind};
+        let mut s = gdaw_model::Session::default();
         let t = s.add_track(TrackKind::Audio, ChannelFormat::Mono, Some("Vox"));
         s.track_mut(t).unwrap().mixer.inserts[3] = Some(Insert::new("gain"));
         let msg = super::failed_plugin_status(&s, t, 3).unwrap();
         assert!(msg.starts_with("Gain on Vox put out invalid audio"), "{msg}");
         assert_eq!(super::failed_plugin_status(&s, t, 0), None);
-        assert_eq!(super::failed_plugin_status(&s, t, soundcraft_mix::INSTRUMENT_SLOT), None);
+        assert_eq!(super::failed_plugin_status(&s, t, gdaw_mix::INSTRUMENT_SLOT), None);
     }
 
     #[test]
     fn new_session_cancels_play_queued_before_the_next_frame() {
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         app.run("transport.play", json!({})).unwrap();
         app.run("session.new", json!({})).unwrap();
         app.handle_transport(0.25);
@@ -1725,19 +1725,19 @@ mod tests {
 
     #[test]
     fn input_meters_use_only_the_assigned_physical_channels() {
-        let mut track = soundcraft_model::Track::new(TrackId(1), "Input", TrackKind::Audio, soundcraft_model::ChannelFormat::Stereo, [0; 3]);
-        track.mixer.input = soundcraft_model::Route::Hardware("In 2-3".into());
+        let mut track = gdaw_model::Track::new(TrackId(1), "Input", TrackKind::Audio, gdaw_model::ChannelFormat::Stereo, [0; 3]);
+        track.mixer.input = gdaw_model::Route::Hardware("In 2-3".into());
         assert_eq!(input_meter_peak(&track, &[0.9, 0.2, 0.4]), [0.2, 0.4]);
         assert_eq!(input_meter_peak(&track, &[0.9, 0.2]), [0.0; 2]);
-        track.mixer.input = soundcraft_model::Route::None;
+        track.mixer.input = gdaw_model::Route::None;
         assert_eq!(input_meter_peak(&track, &[0.9, 0.2, 0.4]), [0.0; 2]);
-        track.mixer.input = soundcraft_model::Route::Bus(soundcraft_model::BusId(1));
+        track.mixer.input = gdaw_model::Route::Bus(gdaw_model::BusId(1));
         assert_eq!(input_meter_peak(&track, &[0.9, 0.2, 0.4]), [0.0; 2]);
     }
 
     #[test]
     fn record_with_nothing_armed_says_what_to_do() {
-        let mut app = SoundApp::new(soundcraft_engine::Engine::default(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::Engine::default(), None, Services::default());
         app.run("transport.record", json!({})).unwrap();
         app.handle_transport(0.25);
         assert!(!app.is_playing() && !app.engine.transport.recording);
@@ -1760,8 +1760,8 @@ mod tests {
 
     #[test]
     fn a_hidden_window_still_autosaves() {
-        let dir = std::env::temp_dir().join(format!("soundcraft-hidden-autosave-{}", std::process::id()));
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let dir = std::env::temp_dir().join(format!("gdaw-hidden-autosave-{}", std::process::id()));
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         app.autosave_dir = Some(dir.clone());
         app.run("track.new", json!({"count": 1, "format": "mono"})).unwrap();
         app.last_autosave = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(121));
@@ -1774,11 +1774,11 @@ mod tests {
 
     #[test]
     fn session_reset_does_not_apply_old_stop_edits_to_the_new_session() {
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         app.run("transport.play", json!({"from": 48_000})).unwrap();
         app.handle_transport(0.25);
-        let mut session = soundcraft_model::Session::default();
-        session.edit.selection = soundcraft_time::Range::new(12_000, 24_000);
+        let mut session = gdaw_model::Session::default();
+        session.edit.selection = gdaw_time::Range::new(12_000, 24_000);
         session.edit.insertion_follows_playback = true;
         session.edit.scrolling = "after_playback".into();
         let selection = session.edit.selection;
@@ -1793,7 +1793,7 @@ mod tests {
 
     #[test]
     fn clear_all_clip_indicators_clears_every_meter() {
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         let kick = app.engine.session().track_by_name("Kick").unwrap().id;
         app.meters.entry(kick).or_default().clip = true;
         app.main_meter.clip = true;
@@ -1822,7 +1822,7 @@ mod tests {
 
     #[test]
     fn a_write_pass_replaces_the_automation_it_plays_over() {
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         let fader = app.engine.session().track_by_name("Kick").unwrap().mixer.volume_db;
         let q = i64::from(app.engine.session().sample_rate.hz()) / 4;
         // The old ride: a point every 10 ms for 3 s.
@@ -1850,7 +1850,7 @@ mod tests {
         app.run("transport.stop", json!({})).unwrap();
         app.handle_transport(0.0);
         app.write_automation(&ctx);
-        let lane = app.engine.session().track_by_name("Kick").unwrap().lane(&soundcraft_model::AutoParam::Volume).unwrap();
+        let lane = app.engine.session().track_by_name("Kick").unwrap().lane(&gdaw_model::AutoParam::Volume).unwrap();
         let values = |from, to| lane.points.iter().filter(|p| (from..=to).contains(&p.at)).map(|p| p.value).collect::<Vec<_>>();
         assert_eq!(values(q, 2 * q), [fader; 2]);
         assert_eq!(lane.value_at(3 * q, 0.0), -30.0);
@@ -1862,7 +1862,7 @@ mod tests {
 
     #[test]
     fn a_pass_and_the_fader_ride_driving_it_are_one_undo_step() {
-        let mut app = SoundApp::new(soundcraft_engine::demo::demo_engine(), None, Services::default());
+        let mut app = SoundApp::new(gdaw_engine::demo::demo_engine(), None, Services::default());
         let kick = app.engine.session().track_by_name("Kick").unwrap().id;
         app.run("mix.automation_mode", json!({"tracks": ["Kick"], "mode": "write"})).unwrap();
         app.run("transport.play", json!({})).unwrap();
@@ -1913,8 +1913,8 @@ mod tests {
     #[test]
     fn ordinary_play_after_stop_is_full_speed() {
         use serde_json::json;
-        let engine = soundcraft_engine::Engine::default();
-        let player = soundcraft_playback::Player::new(engine.session_arc());
+        let engine = gdaw_engine::Engine::default();
+        let player = gdaw_playback::Player::new(engine.session_arc());
         let mut app = super::SoundApp::new(engine, Some(player), super::Services::default());
         app.engine.execute("edit.select", &json!({"start": 0, "end": 48000})).unwrap();
         app.engine.execute("options.loop_playback", &json!({"value": true})).unwrap();

@@ -2,10 +2,10 @@
 //! with the same mix without them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use soundcraft_audio_io::AudioBuffer;
-use soundcraft_mix::{MixEngine, render_range};
-use soundcraft_model::{ChannelFormat, Clip, Insert, Route, Session, SourceAudio, SourceId, TrackKind};
-use soundcraft_time::Range;
+use gdaw_audio_io::AudioBuffer;
+use gdaw_mix::{MixEngine, render_range};
+use gdaw_model::{ChannelFormat, Clip, Insert, Route, Session, SourceAudio, SourceId, TrackKind};
+use gdaw_time::Range;
 use std::sync::Arc;
 
 const AT: usize = 2000;

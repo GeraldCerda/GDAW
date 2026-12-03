@@ -127,10 +127,10 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
         "plugins.status" => ok(json!({"available": app.browser.plugins, "unavailable": app.browser.unavailable, "scanning": app.browser.plugin_scan.is_some()})),
         "plugins.retry" => match p.get("id").and_then(Value::as_str) { Some(id) => { crate::devices::retry_plugin(app, id); ok(json!({"retry": id})) }, None => err("id is required") },
         "plugins.hide" => match p.get("id").and_then(Value::as_str) { Some(id) => { crate::devices::exclude_plugin(app, id, "Hidden through the developer API"); ok(json!({"hidden": id})) }, None => err("id is required") },
-        "export.status" => ok(json!({"running": app.exchange.is_some() || app.bounce.is_some(), "progress": app.exchange.as_ref().map(soundcraft_engine::exchange::Exchange::progress), "status": app.ui.status})),
+        "export.status" => ok(json!({"running": app.exchange.is_some() || app.bounce.is_some(), "progress": app.exchange.as_ref().map(gdaw_engine::exchange::Exchange::progress), "status": app.ui.status})),
         "engine.parity" => ok(crate::menus::parity()),
         "session.inspect" | "document.inspect" => {
-            ok(soundcraft_engine::inspect::session(&app.engine, p.get("detail").and_then(Value::as_str) == Some("full")))
+            ok(gdaw_engine::inspect::session(&app.engine, p.get("detail").and_then(Value::as_str) == Some("full")))
         }
         "ui.inspect" => {
             let mut v = app.inspect(ctx);
@@ -138,9 +138,9 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
             ok(v)
         }
         "ui.menu.list" => ok(json!(
-            soundcraft_engine::catalog::catalog()
+            gdaw_engine::catalog::catalog()
                 .iter()
-                .map(|e| json!({"path": e, "command": soundcraft_engine::catalog::implemented_by(e, &crate::menus::ui_aliases())}))
+                .map(|e| json!({"path": e, "command": gdaw_engine::catalog::implemented_by(e, &crate::menus::ui_aliases())}))
                 .collect::<Vec<_>>()
         )),
         "ui.menu.invoke" => {
@@ -149,7 +149,7 @@ fn handle(app: &mut SoundApp, ctx: &egui::Context, req: &ControlRequest) -> Opti
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .or_else(|| soundcraft_engine::catalog::implemented_by(path, &crate::menus::ui_aliases()));
+                .or_else(|| gdaw_engine::catalog::implemented_by(path, &crate::menus::ui_aliases()));
             match id {
                 Some(id) => {
                     crate::menus::invoke_menu(app, &id, path);

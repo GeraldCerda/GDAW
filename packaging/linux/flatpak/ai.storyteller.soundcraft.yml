@@ -1,4 +1,4 @@
-# Flatpak manifest for SoundCraft, ready for a Flathub submission.
+# Flatpak manifest for GDAW, ready for a Flathub submission.
 #
 # Flatpak builds run offline, so the crate sources must be vendored first. From the repo root:
 #
@@ -21,7 +21,7 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: soundcraft
+command: gdaw
 finish-args:
   # Display: Wayland first; X11 only when no Wayland compositor is running.
   - --socket=wayland
@@ -34,7 +34,7 @@ finish-args:
   # PulseAudio plugin to this socket, which PipeWire's pulse server provides on modern desktops
   # (and PulseAudio itself on older ones). Deliberately not granted: --device=all (raw /dev/snd
   # for direct ALSA hardware access, which would bypass the sound server) and JACK, which
-  # SoundCraft doesn't use (cpal's jack feature is off; there is no live MIDI I/O either).
+  # GDAW doesn't use (cpal's jack feature is off; there is no live MIDI I/O either).
   - --socket=pulseaudio
   # Open/Save dialogs use the file-chooser portal (rfd) and drag-and-drop the document portal,
   # so broad filesystem access isn't needed. Music is granted for sessions and their
@@ -62,16 +62,16 @@ add-extensions:
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:
-  - name: soundcraft
+  - name: gdaw
     buildsystem: simple
     build-options:
       env:
-        CARGO_HOME: /run/build/soundcraft/cargo
+        CARGO_HOME: /run/build/gdaw/cargo
         CARGO_NET_OFFLINE: 'true'
     build-commands:
-      - cargo --offline build --release --locked -p soundcraft -p soundcraft-cli
-      - install -Dm755 target/release/soundcraft /app/bin/soundcraft
-      - install -Dm755 target/release/soundcraft-cli /app/bin/soundcraft-cli
+      - cargo --offline build --release --locked -p gdaw -p gdaw-cli
+      - install -Dm755 target/release/gdaw /app/bin/gdaw
+      - install -Dm755 target/release/gdaw-cli /app/bin/gdaw-cli
       - install -Dm644 packaging/linux/ai.storyteller.soundcraft.desktop /app/share/applications/ai.storyteller.soundcraft.desktop
       - install -Dm644 packaging/linux/ai.storyteller.soundcraft.mime.xml /app/share/mime/packages/ai.storyteller.soundcraft.xml
       - mkdir -p /app/share/icons && cp -R assets/app-icon/hicolor /app/share/icons/
